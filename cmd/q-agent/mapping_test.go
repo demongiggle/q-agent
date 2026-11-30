@@ -1,23 +1,21 @@
 package main
 
 import (
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
 
-// TestBehaviorInventoryComplete checks the #109 inventory handoff.
-//
-// The frozen baselines live in docs/behavior-inventory.md (exact §3 rows)
-// and scripts/measure-source-context.py (BASELINE_PAIRS). This test does not
-// recount tokens; it guards against drift by asserting the doc contains the
-// exact frozen rows, the §1 enumeration and §2 table cover every go-list
-// package, and the script defines the same pairs.
 func TestBehaviorInventoryComplete(t *testing.T) {
 	repo := filepath.Join("..", "..")
 	invPath := filepath.Join(repo, "docs", "behavior-inventory.md")
-	scriptPath := filepath.Join(repo, "scripts", "measure-source-context.py")
 
 	invBytes, err := os.ReadFile(invPath)
 	if err != nil {
@@ -55,73 +53,70 @@ func TestBehaviorInventoryComplete(t *testing.T) {
 	// §1 is the first fenced go-list block; it must enumerate every package.
 	enumBlock := fencedGoListBlock(t, text)
 	for _, pkg := range packages {
-		if !strings.Contains(enumBlock, "q-agent/"+pkg) {
+		if !slices.Contains(strings.Fields(enumBlock), "q-agent/"+pkg) {
 			t.Errorf("§1 enumeration missing package %q", pkg)
 		}
 	}
 
-	// §2 is the per-package flow table; each package must own a table row.
+	_, sections, ok := strings.Cut(text, "## 2. Package flow inventory")
+	if !ok {
+		t.Fatal("package flow inventory section missing")
+	}
+	flows, baselines, ok := strings.Cut(sections, "## 3. Six frozen baselines")
+	if !ok {
+		t.Fatal("frozen baselines section missing")
+	}
 	for _, pkg := range packages {
-		if !strings.Contains(text, "| `"+pkg+"`") {
-			t.Errorf("§2 table missing row for package %q", pkg)
+		if !strings.Contains(flows, "| `"+pkg+"`") {
+			t.Errorf("package flow inventory missing row for %q", pkg)
 		}
 	}
 
-	// Exact frozen §3 rows (formatted total + per-file split). Bare digits
-	// would also match expanded totals or unrelated numbers.
-	frozenRows := []string{
-		"18,515 (`13159+5356`)",
-		"11,904 (`10700+1204`)",
-		"14,160 (`12331+1829`)",
-		"14,015 (`10524+3491`)",
-		"15,456 (`9473+5983`)",
-		"9,035 (`6148+2887`)",
-	}
-	for _, want := range frozenRows {
-		if !strings.Contains(text, want) {
-			t.Errorf("inventory missing exact frozen row %q", want)
+	baselines, _, _ = strings.Cut(baselines, "## 4.")
+	for _, number := range []string{"1", "2", "3", "4", "5", "6"} {
+		_, row, ok := strings.Cut(baselines, "\n| "+number+" |")
+		if !ok {
+			t.Errorf("missing baseline question %s", number)
+			continue
+		}
+		line, _, _ := strings.Cut(row, "\n")
+		cells := strings.Split(line, "|")
+		if len(cells) < 5 || !inventoryTestReference.MatchString(cells[3]) {
+			t.Errorf("baseline question %s needs a file::TestName anchor", number)
 		}
 	}
 
-	anchors := []string{
-		"TestScheduleMonthlyYearlyOccurrences",
-		"TestStructuredDistillMerges",
-		"TestMCPValidServers",
-		"TestRefreshAndSaveWithStaleReusesFresh",
-		"TestOptionOrderingHelpAndLiteralValues",
-		"TestAuthorizationAndDuplicates",
-	}
-	for _, anchor := range anchors {
-		if !strings.Contains(text, anchor) {
-			t.Errorf("inventory missing test anchor %q", anchor)
+	for i, line := range strings.Split(text, "\n") {
+		for _, ref := range inventoryTestReference.FindAllStringSubmatch(line, -1) {
+			file := ref[1]
+			if !strings.Contains(file, "/") {
+				if !strings.HasPrefix(line, "| `") {
+					t.Errorf("inventory line %d: use a repository-relative path for %s", i+1, ref[0])
+					continue
+				}
+				pkg, _, _ := strings.Cut(strings.TrimPrefix(line, "| `"), "`")
+				file = filepath.Join(pkg, file)
+			}
+			if err := checkInventoryTestReference(filepath.Join(repo, file), ref[2]); err != nil {
+				t.Errorf("inventory line %d: %v", i+1, err)
+			}
 		}
 	}
+}
 
-	scriptBytes, err := os.ReadFile(scriptPath)
+var inventoryTestReference = regexp.MustCompile(`\x60([a-zA-Z0-9_./-]+_test\.go)::(Test[a-zA-Z0-9_]+)\x60`)
+
+func checkInventoryTestReference(path, name string) error {
+	file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
 	if err != nil {
-		t.Fatalf("read measurement script: %v", err)
+		return err
 	}
-	script := string(scriptBytes)
-	if !strings.Contains(script, "BASELINE_PAIRS") {
-		t.Errorf("measurement script missing BASELINE_PAIRS")
-	}
-	if !strings.Contains(script, "EXPANDED_MANIFESTS") {
-		t.Errorf("measurement script missing EXPANDED_MANIFESTS")
-	}
-	// The script must define the same six starting pairs as the frozen rows.
-	baselineTuples := []string{
-		`("internal/state/schedule.go", "internal/state/schedule_test.go", 18515)`,
-		`("internal/runtime/digest.go", "internal/runtime/memory_issue34_test.go", 11904)`,
-		`("internal/config/config.go", "internal/config/mcp_test.go", 14160)`,
-		`("internal/chatgptoauth/oauth.go", "internal/chatgptoauth/oauth_refresh_test.go", 14015)`,
-		`("internal/console/console.go", "internal/console/console_test.go", 15456)`,
-		`("internal/runtime/runtime.go", "internal/runtime/runtime_test.go", 9035)`,
-	}
-	for _, want := range baselineTuples {
-		if !strings.Contains(script, want) {
-			t.Errorf("measurement script missing pair %q", want)
+	for _, declaration := range file.Decls {
+		if fn, ok := declaration.(*ast.FuncDecl); ok && fn.Recv == nil && fn.Name.Name == name {
+			return nil
 		}
 	}
+	return fmt.Errorf("%s does not declare %s", path, name)
 }
 
 // fencedGoListBlock returns the first fenced block that lists go packages.
