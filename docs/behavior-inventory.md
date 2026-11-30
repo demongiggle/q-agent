@@ -3,7 +3,8 @@
 Parent: #108 — Reduce the source context needed to maintain q-agent.
 Base revision: `30f56b881786ad7397d82ca322454e28114df2e3` (`main`).
 Tokenizer: `tiktoken==0.9.0`, `get_encoding("o200k_base").encode_ordinary(text)`.
-Reproduce: `python3 scripts/measure-source-context.py --check`
+Reproduce: `python3 scripts/measure-source-context.py --check` (fails unless
+`tiktoken.__version__ == "0.9.0"`).
 Expanded manifests: `python3 scripts/measure-source-context.py --expanded`
 
 This file is the #109 handoff for tests and measurement. It maps every
@@ -43,7 +44,7 @@ q-agent/internal/update
 q-agent/internal/workspace
 ```
 
-736 `Test*` functions total (see §3 for per-package counts). `internal/platform`
+736 `Test*` functions total on base `30f56b8` (737 with this PR's new `TestBehaviorInventoryComplete`; see §3 for per-package counts). `internal/platform`
 has no package-local tests; its route-key behavior is exercised through
 `internal/runtime` and `internal/state` consumers.
 
@@ -104,7 +105,7 @@ Skipped/opt-in checks name their prerequisite.
 
 | Package | Externally observable flows | Inputs → outputs / side effects | Owner test file + exact test | Caller / notes |
 |---|---|---|---|---|
-| `cmd/q-agent` | serve startup, model-picker pagination, Telegram followup steering, maintenance lifecycle, learning CLI, config path, update CLI | CLI argv/env/files → exit code, stdout/stderr, store writes, HTTP fixtures | `main_test.go::TestServeModelsPaginationAndRouting`, `models_test.go::TestServeModelsPaginationAndRouting`, `startup_test.go::TestServeModeResetFailureStopsBeforeNetworkWork`, `steer_test.go::TestServeTelegramFollowupSteersActiveTask`, `maintenance_integration_test.go::TestIntegrationMaintenanceLifecycle`, `learning_test.go::TestLearningSearchDeniesEgressBeforeCreatingRun` | Slow I/O; see §5 timeout discussion. `TestBehaviorInventoryComplete` (new, #109) guards inventory drift; existing `TestMappingMustBeComplete` guards sandbox mapping |
+| `cmd/q-agent` | serve startup, model-picker pagination, Telegram followup steering, maintenance lifecycle, learning CLI, config path, update CLI | CLI argv/env/files → exit code, stdout/stderr, store writes, HTTP fixtures | `models_test.go::TestServeModelsPaginationAndRouting`, `startup_test.go::TestServeModeResetFailureStopsBeforeNetworkWork`, `steer_test.go::TestServeTelegramFollowupSteersActiveTask`, `maintenance_integration_test.go::TestIntegrationMaintenanceLifecycle`, `learning_test.go::TestLearningSearchDeniesEgressBeforeCreatingRun` | Slow I/O; see §5 timeout discussion. `TestBehaviorInventoryComplete` (new, #109) guards inventory drift; existing `TestMappingMustBeComplete` guards sandbox mapping |
 | `cmd/learning-review` | blind packet prepare/score | JSON study/ratings → packet/key/report JSON | `main_test.go::TestBlindReviewRoundTrip` | Offline only; no provider/network |
 | `internal/agent` | `Run` tool loop, step budget, steering merge, fatal errors, multimodal input, redaction, progress callbacks | provider+tools fakes → answer, tool calls, usage, cancellation | `agent_test.go::TestFatalToolErrorStopsRun`, `continuation_test.go::TestSteerContinuesAfterTextAnswer`, `progress_test.go::TestFailureProgressBoundRedactionAndUncertainOutcome`, `steer_test.go::TestSteerBatchesConsumedBeforeSameRequestAreMerged` | Consumed by `internal/runtime` task execution |
 | `internal/llm` | OpenAI/Anthropic/Ollama/ChatGPT/opencode wire, streaming, catalogs, reasoning/thinking, usage, auth refresh reuse, context windows | provider fixtures → request contract, parsed answer, catalog | `chatgpt_test.go::TestChatGPT401RefreshesOnceWithStaleReuse`, `chatgpt_catalog_test.go::TestChatGPTModelsCodexCatalog`, `ollama_learning_test.go::TestLearningOllamaDraftUsesOnlyOrderedExcerpts`, `responses_test.go::TestResponsesInputReplaysOutputAndToolResult` | `internal/chatgptoauth` refresh path reused by `chatgpt.go`; caller coverage needed for `ExchangeValidated` (0%) |
@@ -243,12 +244,14 @@ active at timeout) and `internal/state`
 separate serial run. Both full-suite retries were stopped after package-level
 results.
 
-Focused serial rerun passes (use a temporary checkout for historical runs):
+Focused serial reruns pass (use a temporary checkout for historical runs;
+each `-run` pattern is scoped to its owning package so no package runs an
+empty match):
 
 ```
-go test -p 1 -count=1 -timeout 5m \
-  -run '^(TestServeModelsPaginationAndRouting|TestMaxStepsEnforcedForInteractiveAndScheduledTasks|TestLearningFreshnessAndAssociation)$' \
-  ./cmd/q-agent ./internal/runtime ./internal/state
+go test -p 1 -count=1 -timeout 5m -run '^TestServeModelsPaginationAndRouting$' ./cmd/q-agent
+go test -p 1 -count=1 -timeout 5m -run '^TestMaxStepsEnforcedForInteractiveAndScheduledTasks$' ./internal/runtime
+go test -p 1 -count=1 -timeout 5m -run '^TestLearningFreshnessAndAssociation$' ./internal/state
 # ok cmd/q-agent (TestServeModelsPaginationAndRouting 4–6s)
 # ok internal/runtime (TestMaxStepsEnforcedForInteractiveAndScheduledTasks ~16–28s)
 # ok internal/state (TestLearningFreshnessAndAssociation ~15–25s)

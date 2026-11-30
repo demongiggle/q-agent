@@ -101,6 +101,12 @@ def main() -> int:
         print('missing dependency: pip install "tiktoken==0.9.0"', file=sys.stderr)
         return 2
     print(f"tiktoken={tiktoken.__version__} encoding=o200k_base")
+    if args.check and tiktoken.__version__ != "0.9.0":
+        print(
+            f"expected tiktoken==0.9.0 for --check, got {tiktoken.__version__}",
+            file=sys.stderr,
+        )
+        return 1
     enc = tiktoken.get_encoding("o200k_base")
     ok = True
     for src, test, want in BASELINE_PAIRS:
