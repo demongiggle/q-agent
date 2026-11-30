@@ -142,6 +142,8 @@ func TestDigestRejectsForgetDuringModelAndPreservesConcurrentAppend(t *testing.T
 			route := input(1, -10, 0, 1, "")
 			key := route.WorkspaceKey()
 			pipelineSource(t, r, route, "1", "first source")
+			snapshot, err := r.Store.LoadMemory(key)
+			must(t, err)
 			started, release := make(chan struct{}), make(chan struct{})
 			p := &memoryProvider{complete: func(ctx context.Context, _ llm.Request, _ int) (string, error) {
 				close(started)
@@ -163,7 +165,7 @@ func TestDigestRejectsForgetDuringModelAndPreservesConcurrentAppend(t *testing.T
 			}
 			pipelineSource(t, r, route, "2", "completed during digest")
 			close(release)
-			err := <-done
+			err = <-done
 			if forget {
 				if !errors.Is(err, state.ErrStaleDigest) {
 					t.Fatalf("forget accepted old model result: %v", err)
@@ -171,9 +173,20 @@ func TestDigestRejectsForgetDuringModelAndPreservesConcurrentAppend(t *testing.T
 			} else {
 				must(t, err)
 			}
-			mem, _ := r.Store.LoadMemory(key)
-			if len(mem.Pending) != 1 || mem.Pending[0].ID != "2" || (forget && len(mem.Entries) != 0) {
-				t.Fatalf("concurrent append lost: %+v", mem)
+			reopened, err := state.Open(r.Config.StateDir, nil)
+			must(t, err)
+			mem, err := reopened.LoadMemory(key)
+			must(t, err)
+			if len(mem.Pending) != 1 || mem.Pending[0].ID != "2" || mem.Cursor != snapshot.Pending[0].Sequence ||
+				mem.Pending[0].Sequence != mem.Cursor+1 {
+				t.Fatalf("concurrent source sequence: %+v", mem)
+			}
+			if forget {
+				if mem.Epoch != snapshot.Epoch+1 || len(mem.Notices) != 0 || len(mem.Entries) != 0 {
+					t.Fatalf("stale result crossed forget: %+v", mem)
+				}
+			} else if mem.Epoch != snapshot.Epoch || len(mem.Notices) != 1 || len(mem.Entries) != 1 || mem.Entries[0].Text != "- first note" || !mem.Retry.Work {
+				t.Fatalf("first source commit and remaining work: %+v", mem)
 			}
 		})
 	}
