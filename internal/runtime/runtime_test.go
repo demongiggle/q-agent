@@ -3,16 +3,17 @@ package runtime
 import (
 	"context"
 	"fmt"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
 	"q-agent/internal/agent"
 	"q-agent/internal/config"
 	"q-agent/internal/llm"
 	"q-agent/internal/mcpclient"
 	"q-agent/internal/platform"
 	"q-agent/internal/state"
-	"strings"
-	"sync"
-	"testing"
-	"time"
 )
 
 type testWorkspace struct {
@@ -315,5 +316,12 @@ func TestMCPComposesWithScheduleToolsForAllTasks(t *testing.T) {
 	}
 	if summary := mcpTools.Summary(); !strings.Contains(summary, "0/1 servers available") {
 		t.Fatalf("summary = %q", summary)
+	}
+}
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
 	}
 }

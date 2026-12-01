@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"q-agent/internal/agent"
@@ -19,7 +20,6 @@ import (
 	"q-agent/internal/sandbox"
 	"q-agent/internal/state"
 	"q-agent/internal/telegram"
-	"sync"
 )
 
 type Workspaces interface {
@@ -85,33 +85,6 @@ type Runtime struct {
 	proactiveMu       sync.Mutex
 }
 
-func (r *Runtime) allowed(m platform.Message) bool {
-	if m.Platform != "telegram" {
-		return false
-	}
-	// Private 1:1 chat: ChatID equals UserID and that ID is listed once.
-	if m.ChatID > 0 {
-		if m.ChatID != m.UserID {
-			return false
-		}
-		for _, id := range r.Config.Telegram.AllowedUsers {
-			if m.ChatID == id {
-				return true
-			}
-		}
-		return false
-	}
-	// Group/channel chat (negative ID): any sender is allowed when the
-	// group itself is listed. No per-user enumeration required.
-	if m.ChatID < 0 {
-		for _, id := range r.Config.Telegram.AllowedGroups {
-			if m.ChatID == id {
-				return true
-			}
-		}
-	}
-	return false
-}
 func (r *Runtime) report(err error) {
 	if err != nil && r.Report != nil {
 		r.Report(err)
@@ -147,205 +120,6 @@ func (r *Runtime) replyAnswer(m platform.Message, answer, root string) error {
 		return r.Store.Queue(m, parts)
 	}
 	return r.Store.QueueWithPhotos(m, parts, photos, nil)
-}
-
-// Handle commits the update before doing work. Authorized commands use the
-// same path as prompts, and provisioning consumes the same concurrency slot.
-// All progress logs here are console-only; user-visible replies go through reply().
-//
-// At-most-once: Accept persists before execution so a crash after Accept loses
-// both the reply and its memory source (redelivery is dropped as duplicate).
-// Moving Accept after CommitExchange would risk duplicate tool side effects,
-// so memory inherits this window. In-process CommitExchange retries stay
-// idempotent via LastSourceID.
-func (r *Runtime) Handle(ctx context.Context, m platform.Message) error {
-	accepted, err := r.Store.Accept(m.UpdateID)
-	if err != nil {
-		r.logf("[TELEGRAM] Update acceptance failed | update=%d error=%q", m.UpdateID, r.Options.Redaction.Text(redaction.Terminal, err.Error()))
-		return err
-	}
-	if !accepted {
-		r.logf("[TELEGRAM] Duplicate update skipped | update=%d", m.UpdateID)
-		return nil
-	}
-	if !r.allowed(m) {
-		r.logf("[TELEGRAM] Message rejected | update=%d chat=%d topic=%d user=%d reason=%q", m.UpdateID, m.ChatID, m.TopicID, m.UserID, "not approved")
-		return nil
-	}
-	r.logf("[TELEGRAM] Message received | update=%d chat=%d topic=%d user=%d", m.UpdateID, m.ChatID, m.TopicID, m.UserID)
-	if m.NonForumGroup {
-		if collapsed, err := r.Store.CollapseNonForumSchedules(m.Platform, m.ChatID); err != nil {
-			r.logf("[SCHEDULE] Non-forum schedule collapse failed | chat=%d error=%q", m.ChatID, r.Options.Redaction.Text(redaction.Terminal, err.Error()))
-		} else if collapsed > 0 {
-			r.logf("[SCHEDULE] Collapsed %d non-forum schedule(s) to topic 0 | chat=%d", collapsed, m.ChatID)
-		}
-	}
-	if err := r.Store.RecordChat(m, time.Now()); err != nil {
-		r.logf("[TELEGRAM] Chat recording failed | update=%d error=%q", m.UpdateID, r.Options.Redaction.Text(redaction.Terminal, err.Error()))
-	}
-	if m.CallbackID != "" {
-		return r.handleCallback(ctx, m)
-	}
-	if fields := strings.Fields(m.Text); len(fields) > 0 && (fields[0] == "/update" || fields[0] == "/restart") {
-		return r.maintenanceCommand(ctx, m, fields)
-	}
-	if fields := strings.Fields(m.Text); len(fields) > 0 && (fields[0] == "/provider" || fields[0] == "/model" || fields[0] == "/think" || fields[0] == "/max_steps" || fields[0] == "/settings") {
-		return r.chatSettings(m, fields)
-	}
-	if fields := strings.Fields(m.Text); len(fields) > 0 && fields[0] == "/companion" {
-		return r.companionCommand(m, fields)
-	}
-	if fields := strings.Fields(m.Text); len(fields) > 0 && (fields[0] == "/memory" || fields[0] == "/remember" || fields[0] == "/forget") {
-		return r.memoryCommand(m, fields)
-	}
-	if m.Text == "/models" {
-		return r.showModels(ctx, m)
-	}
-	// Only authorized, accepted messages may cause a Telegram file download.
-	// Photos are saved to the chat workspace inbox (and fed to vision) so the
-	// agent can process them with tools across tasks; generic files below
-	// share the same inbox, quota, and daily retention.
-	if len(m.PhotoIDs) > 0 && !strings.HasPrefix(m.Text, "/") {
-		if err := r.savePhotos(ctx, &m); err != nil {
-			return r.reply(m, err.Error()+". Please resend it.")
-		}
-	} else {
-		m.PhotoIDs = nil
-	}
-	// Generic files (documents, video, audio, voice, animation) are saved to
-	// the chat workspace inbox before busy routing so follow-ups keep them.
-	if len(m.Files) > 0 && !strings.HasPrefix(m.Text, "/") {
-		if err := r.saveFiles(ctx, &m); err != nil {
-			return r.reply(m, err.Error()+". Please resend it.")
-		}
-	} else {
-		m.Files = nil
-	}
-	r.mu.Lock()
-	if r.active == nil {
-		r.active = map[string]task{}
-	}
-	if r.shellPrompts == nil {
-		r.shellPrompts = map[string]*shellDecision{}
-	}
-	if r.closed {
-		r.mu.Unlock()
-		return context.Canceled
-	}
-	key := m.WorkspaceKey()
-	active, busy := r.active[key]
-	// A pending shell-timeout prompt owns this conversation until resolved.
-	// Allow status/help through; /cancel resolves as kill then cancels.
-	if dec, ok := r.shellPrompts[key]; ok && dec.owner.UserID == m.UserID && dec.owner.TopicID == m.TopicID {
-		if m.Text == "/cancel" {
-			delete(r.shellPrompts, key)
-			select {
-			case dec.ch <- false:
-			default:
-			}
-			// Fall through to normal cancellation below.
-		} else if m.Text == "/status" || m.Text == "/help" || m.Text == "/memory" || m.Text == "/forget" || strings.HasPrefix(m.Text, "/memory ") || strings.HasPrefix(m.Text, "/remember") || strings.HasPrefix(m.Text, "/forget ") {
-			// Let the switch handle these without consuming the prompt.
-		} else if extend, isDecision := parseShellDecision(m.Text); isDecision {
-			delete(r.shellPrompts, key)
-			select {
-			case dec.ch <- extend:
-			default:
-			}
-			ack := "Shell termination requested."
-			if extend {
-				ack = "Shell continuing for another window."
-			}
-			r.mu.Unlock()
-			r.logf("[SHELL] Timeout decision received | update=%d extend=%t", m.UpdateID, extend)
-			return r.reply(m, ack)
-		} else {
-			r.mu.Unlock()
-			return r.reply(m, "Shell is waiting: reply `extend` to continue or `kill` to stop it.")
-		}
-		active, busy = r.active[key]
-	}
-	if m.Text == "/help" {
-		text := helpText()
-		r.mu.Unlock()
-		return r.reply(m, text)
-	}
-	switch m.Text {
-	case "/status":
-		text := r.statusLocked(m)
-		r.mu.Unlock()
-		return r.reply(m, text)
-	case "/help":
-		r.mu.Unlock()
-		return r.reply(m, helpText())
-	case "/memory":
-		text := r.memoryShow(m)
-		r.mu.Unlock()
-		return r.reply(m, text)
-	case "/forget":
-		r.mu.Unlock()
-		return r.forgetMemory(m)
-	case "/cancel":
-		removed := r.cancelQueuedLocked(m)
-		if busy && active.topic == m.TopicID {
-			active.userCancelled = true
-			r.active[key] = active
-			active.cancel()
-			r.logf("[RUN] Cancellation requested | update=%d queued_cancelled=%d", m.UpdateID, removed)
-			r.mu.Unlock()
-			return r.reply(m, "Cancellation requested.")
-		}
-		if removed > 0 {
-			r.logf("[RUN] Queued cancellation | update=%d queued_cancelled=%d", m.UpdateID, removed)
-			r.mu.Unlock()
-			if removed == 1 {
-				return r.reply(m, "Queued task cancelled.")
-			}
-			return r.reply(m, "Queued tasks cancelled.")
-		}
-		r.logf("[RUN] Cancellation skipped; no active task | update=%d", m.UpdateID)
-		r.mu.Unlock()
-		return r.reply(m, "No active task in this conversation.")
-	case "/new":
-		if busy && active.topic == m.TopicID {
-			r.logf("[RUN] Conversation reset rejected; task active | update=%d", m.UpdateID)
-			r.mu.Unlock()
-			return r.reply(m, "This conversation is busy. Use /cancel before /new.")
-		}
-		err := r.Store.Reset(m.ConversationKey())
-		r.mu.Unlock()
-		if err != nil {
-			r.logf("[RUN] Conversation reset failed | update=%d error=%q", m.UpdateID, r.Options.Redaction.Text(redaction.Terminal, err.Error()))
-			return err
-		}
-		r.logf("[RUN] Conversation cleared | update=%d", m.UpdateID)
-		return r.reply(m, "Conversation cleared. Workspace and pending memory sources retained.")
-	}
-	// Keep command and shell-decision parsing on the user's actual text. Fold
-	// reply context once here so new tasks, steers, and late follow-ups all
-	// retain it through the ordinary prompt/history path.
-	m = withReplyContext(m)
-	limit := r.Config.Limits.MaxConcurrent
-	if r.Maintenance != nil && r.Maintenance.Busy() {
-		r.mu.Unlock()
-		return r.reply(m, "Service maintenance is in progress. Try again after startup completes.")
-	}
-	if limit <= 0 {
-		limit = 2
-	}
-	if busy && active.topic == m.TopicID && active.user == m.UserID {
-		err := r.steerLocked(m, active)
-		r.mu.Unlock()
-		return err
-	}
-	if busy || len(r.active) >= limit {
-		err := r.queueTaskLocked(m)
-		r.mu.Unlock()
-		return err
-	}
-	err = r.startLocked(ctx, m, "")
-	r.mu.Unlock()
-	return err
 }
 
 // mcpStdioDial derives the mode-specific MCP stdio factory from the

@@ -23,12 +23,6 @@ func enqueue(t *testing.T, r *Runtime, m platform.Message, kind string, at time.
 	}
 	return v
 }
-func must(t *testing.T, err error) {
-	t.Helper()
-	if err != nil {
-		t.Fatal(err)
-	}
-}
 
 func TestScheduledReminderBypassesModelAndPreservesTopic(t *testing.T) {
 	r, w, p := fixture(t)
