@@ -125,3 +125,33 @@ func TestLearningPublicFrontierHandoff(t *testing.T) {
 		t.Fatalf("policy removed lead but it can still be queued: %v", err)
 	}
 }
+
+func TestLearningFrontierCandidateVisibilityAndOrder(t *testing.T) {
+	now := time.Unix(1730000000, 0).UTC()
+	future := now.Add(time.Second)
+	var entries []learning.FrontierEntry
+	for _, tc := range []struct {
+		id, origin, text string
+		priority         int
+		score            float64
+		cooldown         *time.Time
+	}{
+		{"c", "gap", "keep", 2, .6, &now}, {"b", "gap", "keep", 2, .8, nil}, {"a", "gap", "keep", 2, .8, nil}, {"d", "gap", "keep", 1, .9, nil},
+		{"cooling", "gap", "keep", 9, 1, &future}, {"blocked", "gap", "exclude", 9, 1, nil}, {"other", "manual", "keep", 9, 1, nil}, {"unscored", "gap", "keep", 9, -1, nil},
+	} {
+		q := learning.Question{ID: tc.id, OriginType: tc.origin, Text: tc.text, Priority: tc.priority, Status: "candidate", CooldownUntil: tc.cooldown}
+		q.UpdatedAt = now
+		if tc.score >= 0 {
+			q.Score = &learning.Score{Final: tc.score}
+		}
+		entries = append(entries, learning.FrontierEntry{Question: q})
+	}
+	got := ListLearningFrontier(entries, now, func(text string) bool { return text != "exclude" }, "gap", "candidate")
+	var ids []string
+	for _, row := range got {
+		ids = append(ids, row.Question.ID)
+	}
+	if !slices.Equal(ids, []string{"a", "b", "c", "d"}) {
+		t.Fatalf("ordered candidate IDs=%v", ids)
+	}
+}
