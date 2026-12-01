@@ -132,3 +132,44 @@ func TestLearningOllamaExtractsTopicsFromConversation(t *testing.T) {
 		t.Fatalf("queries=%q, err=%v", queries, err)
 	}
 }
+
+func TestAutomaticLearningSelectsLocalCompletionModel(t *testing.T) {
+	var chats int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/tags":
+			fmt.Fprint(w, `{"models":[{"name":"remote-alias"},{"name":"embedding"},{"name":"local"}]}`)
+		case "/api/show":
+			var req struct{ Model string }
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Error(err)
+			}
+			switch req.Model {
+			case "remote-alias":
+				fmt.Fprint(w, `{"remote_model":"remote","capabilities":["completion"],"model_info":{"general.architecture":"llama"}}`)
+			case "embedding":
+				fmt.Fprint(w, `{"capabilities":["embedding"],"model_info":{"general.architecture":"bert"}}`)
+			case "local":
+				fmt.Fprint(w, `{"capabilities":["completion"],"model_info":{"general.architecture":"llama"}}`)
+			}
+		case "/api/chat":
+			chats++
+			var req struct{ Model string }
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Model != "local" {
+				t.Errorf("chat model %q: %v", req.Model, err)
+			}
+			fmt.Fprint(w, `{"done":true,"prompt_eval_count":20,"eval_count":5,"message":{"content":"{\"queries\":[\"public topic\"]}"}}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	p, err := newLearningOllama(server.URL, "auto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := p.learningTopics(context.Background(), []string{"an exchange"})
+	if err != nil || len(got) != 1 || got[0] != "public topic" || chats != 1 {
+		t.Fatalf("queries=%v chats=%d err=%v", got, chats, err)
+	}
+}

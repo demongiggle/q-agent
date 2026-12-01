@@ -20,6 +20,15 @@ func (p *learningOllama) learningTopics(ctx context.Context, exchanges []string)
 	if len(exchanges) == 0 {
 		return nil, nil
 	}
+	if p.model == "auto" {
+		name, err := p.installedLearningModel(ctx)
+		if err != nil {
+			return nil, err
+		}
+		selected := *p
+		selected.model = name
+		p = &selected
+	}
 	conversation, err := json.Marshal(exchanges)
 	if err != nil {
 		return nil, err

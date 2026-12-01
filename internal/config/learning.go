@@ -5,6 +5,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pelletier/go-toml/v2"
+
 	"q-agent/internal/learning"
 )
 
@@ -73,7 +75,34 @@ func parseScheduleWindow(s string) (start, end string, err error) {
 	return start, end, nil
 }
 
-func normalizeLearning(c *Config) error {
+func normalizeLearning(c *Config, data []byte) error {
+	// Load applies strict decoding first. Track presence separately so false
+	// and empty strings remain meaningful overrides of the enabled defaults.
+	if c.Learning.Enabled {
+		var settings struct {
+			Learning map[string]any `toml:"learning"`
+		}
+		if err := toml.Unmarshal(data, &settings); err != nil {
+			return err
+		}
+		keys := settings.Learning
+		if _, ok := keys["chat_recall"]; !ok {
+			c.Learning.ChatRecall = true
+		}
+		_, dm := keys["include_private_chats"]
+		_, group := keys["include_group_chats"]
+		if !dm && !group {
+			c.Learning.IncludePrivateChats = true
+			c.Learning.IncludeGroupChats = true
+		}
+		if _, ok := keys["schedule"]; !ok {
+			c.Learning.Schedule = "02:00-05:00"
+		}
+		if _, ok := keys["auto_research_model"]; !ok && c.Memory.Enabled && c.Learning.Schedule != "" &&
+			(c.Learning.IncludePrivateChats || c.Learning.IncludeGroupChats) {
+			c.Learning.AutoResearchModel = "auto"
+		}
+	}
 	if c.Learning.IdleWait == "" {
 		c.Learning.IdleWait = Defaults().Learning.IdleWait
 	}

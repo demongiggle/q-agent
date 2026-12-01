@@ -11,22 +11,23 @@ Add a `[learning]` section to `config.toml` (or use `q-agent config set`):
 ```toml
 [learning]
 enabled = true
-chat_recall = false
-include_private_chats = false
-include_group_chats = false
-allow_domains = []
-block_domains = []
-excluded_terms = []
-schedule = ""
-auto_research_model = ""
-timezone = ""
-idle_wait = "30m"
 ```
 
-Learning and overnight scheduling default to off. Keep `[memory] enabled = true`
-for chat capture, chat recall, and overnight runs, and restart the service
-after changing `[learning]` in `config.toml`. Internal budgets and selection
-quotas use conservative built-in defaults.
+Restart q-agent after changing the file. With the default memory setting, this
+enables topic discovery from authorized private and group chats, overnight work
+from 02:00 to 05:00 (server-local time) after 30 idle minutes, and chat recall.
+The local Ollama daemon at 127.0.0.1:11434 needs an installed completion model.
+During discovery q-agent selects the first installed local completion model;
+set `auto_research_model` to pin a specific model. Only the rewritten public
+query goes to the search service.
+
+Explicit settings take precedence. When either chat type is specified,
+only explicitly enabled types are included. To adopt the defaults from an
+older example, remove the explicit false recall/chat-type settings and the
+empty schedule/model settings that you want to inherit. Keep any domain
+filters, excluded terms, timezone and other intentional overrides.
+Set `schedule = ""` to disable overnight runs or `auto_research_model = ""`
+to require manually approved research.
 
 ## Preview a plan
 
@@ -338,7 +339,7 @@ receives the references as data and can flag facts that need a separate
 check. Unreviewed or unresolved claims retain their status. Sources outside a
 configured publication-age rule carry an age warning.
 
-Both options default to off. Optional `RecallUsed` events record the
+Learning defaults to off. Optional `RecallUsed` events record the
 note and claim IDs included in an answered turn. The audit contains IDs
 and timestamps only. Retrieval and audit errors allow chat to continue.
 
@@ -464,7 +465,7 @@ by a policy change is withdrawn before dispatch.
 
 ## Discover and research conversation topics overnight
 
-To let the idle scheduler pick a topic automatically, set
+To pin the model used for automatic topic discovery, set
 `auto_research_model` to an installed model in the local Ollama daemon at
 `http://127.0.0.1:11434`. This model is independent of the chat provider.
 Use a [local-only Ollama daemon](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features).
@@ -504,7 +505,7 @@ Discovery is attempted at most once per idle window. The worker searches
 for two verified sources for one eligible query and stores a cited note
 when it succeeds. Previously queued automatic queries with the same
 normalized text are skipped. Use `q-agent learning digest` for recent results
-or ask in Telegram with chat recall enabled. Clear `auto_research_model` and
+or ask in Telegram with chat recall enabled. Set `auto_research_model = ""` and
 restart q-agent to return to manually approved runs.
 
 ## Run approved research overnight
