@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"q-agent/internal/chatgptoauth"
 )
 
 func writeChatGPTOAuth(t *testing.T, access, refresh, account string, expires time.Time) string {
@@ -202,5 +204,29 @@ func TestChatGPTModelsLegacyDataFallback(t *testing.T) {
 	}
 	if len(models) != 1 || models[0] != "gpt-5.6-codex" {
 		t.Fatalf("legacy fallback models = %v", models)
+	}
+}
+
+func TestChatGPTRejectsRefreshedCredentialWithoutPlan(t *testing.T) {
+	path := writeChatGPTOAuth(t, "synthetic-old-access", "synthetic-refresh", "account", time.Now().Add(time.Minute))
+	calls := 0
+	client := doerFunc(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if r.URL.String() != chatgptoauth.TokenEndpoint {
+			t.Fatalf("unexpected request %s", r.URL)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"access_token":"synthetic-new-access","scope":"openid"}`))}, nil
+	})
+	p, err := newChatGPT(Config{ChatGPTOAuthPath: path, HTTP: client})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = p.Complete(t.Context(), Request{Model: "gpt-5.6-codex", Messages: []Message{{Role: "user", Content: "hi"}}}, nil)
+	if calls != 1 || err == nil || err.Error() != "chatgpt plan use isn't enabled (missing chatgpt.tokens.use.direct); run `q-agent login chatgpt` again and approve plan usage" {
+		t.Fatalf("calls=%d err=%v", calls, err)
+	}
+	disk, err := chatgptoauth.Load(path)
+	if err != nil || disk.AccessToken != "synthetic-new-access" || disk.HasPlanScope() {
+		t.Fatalf("stored=%+v err=%v", disk, err)
 	}
 }

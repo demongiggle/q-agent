@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -148,10 +149,19 @@ func TestGetValidTokensSerializesConcurrentRefresh(t *testing.T) {
 	expired := siwcTokens("old-access", "shared-refresh", time.Now().Add(-time.Hour))
 	writeTokens(t, path, expired)
 	var calls atomic.Int32
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	firstRequest := make(chan struct{})
+	waiting := &lockWaitContext{Context: ctx, waiting: make(chan struct{})}
 	do := stubDoer(func(r *http.Request) (*http.Response, error) {
-		calls.Add(1)
-		// Simulate single-use rotating refresh: small delay to force overlap.
-		time.Sleep(50 * time.Millisecond)
+		if calls.Add(1) == 1 {
+			close(firstRequest)
+			select {
+			case <-waiting.waiting:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
 		body := `{"access_token":"new-access","refresh_token":"new-refresh","expires_in":3600,"scope":"openid profile email offline_access resource.invoke chatgpt.tokens.use.direct","id_token":"new-id"}`
 		return &http.Response{StatusCode: 200, Status: "200 OK", Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
 	})
@@ -162,7 +172,17 @@ func TestGetValidTokensSerializesConcurrentRefresh(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			tok, err := GetValidTokens(context.Background(), do, path)
+			var caller context.Context = ctx
+			if i == 1 {
+				select {
+				case <-firstRequest:
+				case <-ctx.Done():
+					errs[i] = ctx.Err()
+					return
+				}
+				caller = waiting
+			}
+			tok, err := GetValidTokens(caller, do, path)
 			toks[i] = tok
 			errs[i] = err
 		}(i)
@@ -305,8 +325,8 @@ func TestGetValidTokensStaleRespectsContextOnLockedFile(t *testing.T) {
 	start := time.Now()
 	_, err = GetValidTokens(ctx, do, path)
 	elapsed := time.Since(start)
-	if err == nil {
-		t.Fatal("expected context error while file lock held, got success")
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("held file lock: got %v, want deadline exceeded", err)
 	}
 	if elapsed > 2*time.Second {
 		t.Fatalf("did not respect context deadline, blocked %v", elapsed)
