@@ -176,12 +176,19 @@ func TestScheduleRetentionWithPartialPhotoReply(t *testing.T) {
 	partial.Parts = []string{"unsent"}
 	partial.Next = 1
 	id := partial.ID
-	// Seed a valid ledger exactly at the terminal-history cap. One delivery
-	// below crosses the cap and exercises pruning through the outbox API.
-	for i := 1; i <= retainedRuns+1; i++ {
+	// Seed a valid ledger exactly at the terminal-history cap. Each subsequent delivery
+	// crosses the cap and exercises pruning through the outbox API.
+	for i := 1; i <= retainedRuns+2; i++ {
 		due := at.Add(time.Duration(i) * time.Hour)
 		run := ScheduledRun{ID: fmt.Sprintf("schedule:%s:%s", v.ID, due.Format(time.RFC3339Nano)), ScheduleID: v.ID, Route: owner, Kind: "agent", Text: "history", ScheduledAt: due, Status: "succeeded"}
-		if i == retainedRuns+1 {
+		switch i {
+		case 1, 2:
+			run.Photos = partial.Photos
+			if i == 2 {
+				run.Parts = []string{"delivered caption"}
+			}
+			run.Next = run.Total()
+		case retainedRuns + 1, retainedRuns + 2:
 			run.Parts = []string{"trigger"}
 		}
 		next.Runs = append(next.Runs, run)
@@ -192,7 +199,9 @@ func TestScheduleRetentionWithPartialPhotoReply(t *testing.T) {
 		t.Fatalf("at cap: %+v", reply)
 	}
 	check(t, s.DeferReply(id))
-	check(t, s.Delivered(next.Runs[len(next.Runs)-1].ID))
+	for _, run := range next.Runs[len(next.Runs)-2:] {
+		check(t, s.Delivered(run.ID))
+	}
 	s, err := Open(s.dir, nil)
 	check(t, err)
 	// Deferring moves the partial reply behind older completed records.
@@ -200,19 +209,23 @@ func TestScheduleRetentionWithPartialPhotoReply(t *testing.T) {
 	if !ok || reply.ID != id || reply.Next != 1 {
 		t.Fatalf("deferred partial: %+v", reply)
 	}
-	// Repeat with the partial run first, where current pruning compares Next
-	// with the text part count. Issue #125 tracks the loss of its unsent text.
+	// With the partial run first, prune the two oldest fully delivered runs.
 	check(t, s.saveSchedules(next))
-	check(t, s.Delivered(next.Runs[len(next.Runs)-1].ID))
+	for _, run := range next.Runs[len(next.Runs)-2:] {
+		check(t, s.Delivered(run.ID))
+	}
 	s, err = Open(s.dir, nil)
 	check(t, err)
-	if reply, ok = s.Pending(); ok {
-		t.Fatalf("unexpected remaining reply: %+v", reply)
+	reply, ok = s.Pending()
+	if !ok || reply.ID != id || reply.Next != 1 || !slices.Equal(reply.Parts, []string{"unsent"}) {
+		t.Fatalf("partial reply after restart: %+v", reply)
 	}
-	_, runs := s.ListSchedules(owner)
-	for _, r := range runs {
-		if r.ID == id {
-			t.Fatal("partial run still retained")
+	if got := len(s.schedules.Runs); got != retainedRuns+1 {
+		t.Fatalf("retained %d runs, want %d completed and one partial", got, retainedRuns)
+	}
+	for _, run := range s.schedules.Runs {
+		if run.ID == next.Runs[1].ID || run.ID == next.Runs[2].ID {
+			t.Fatalf("fully delivered run still retained: %s", run.ID)
 		}
 	}
 }

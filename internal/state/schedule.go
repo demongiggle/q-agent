@@ -93,18 +93,23 @@ func (s *Store) cloneSchedules() scheduleState {
 		Deleted:   append([]DeletedSchedule(nil), s.schedules.Deleted...),
 	}
 }
+
+func (r ScheduledRun) fullyDelivered() bool {
+	return !runActive(r) && r.Next == r.Total()
+}
+
 func (s *Store) saveSchedules(next scheduleState) error {
 	// Keep bounded terminal history, but never discard work or undelivered output.
 	terminals := 0
 	for _, r := range next.Runs {
-		if !runActive(r) && r.Next == r.Total() {
+		if r.fullyDelivered() {
 			terminals++
 		}
 	}
 	if terminals > retainedRuns {
 		kept := make([]ScheduledRun, 0, len(next.Runs))
 		for _, r := range next.Runs {
-			if terminals > retainedRuns && !runActive(r) && r.Next == len(r.Parts) {
+			if terminals > retainedRuns && r.fullyDelivered() {
 				terminals--
 				continue
 			}
