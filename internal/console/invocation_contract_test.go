@@ -5,6 +5,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"q-agent/internal/config"
 )
 
 func TestConsoleDispatchAndOptionErrors(t *testing.T) {
@@ -95,13 +97,29 @@ func TestConsoleConfirmationFileBytes(t *testing.T) {
 
 func TestExtraProviderMenuEditListAndRemove(t *testing.T) {
 	path := consoleConfig(t)
-	_, _, err := execute(t, path, "", false, "models", "add", "--provider", "openai", "--model", "first")
+	const rawURL = "https://prompt-user:prompt-pass@example.test/v1?prompt-query#prompt-fragment"
+	_, _, err := execute(t, path, "", false, "models", "add", "--provider", "openai", "--model", "first", "--base-url", rawURL)
 	if err != nil {
 		t.Fatal(err)
 	}
 	out, stderr, err := execute(t, path, "2\n2\nopenai\nchanged\n\n\n./extra.key\ny\n0\n3\nmissing\n0\n", true, "models")
 	if err != nil || stderr != "provider \"missing\" is not configured\n" || !strings.Contains(out, `providers.openai.model = "changed"`) || !strings.Contains(out, "available: ollama, openai") {
 		t.Fatalf("edit/list: out=%q stderr=%q err=%v", out, stderr, err)
+	}
+	if !strings.Contains(out, "base_url [https://example.test/v1]") {
+		t.Fatal("edit prompt missing sanitized base URL")
+	}
+	for _, secret := range []string{"prompt-user", "prompt-pass", "prompt-query", "prompt-fragment"} {
+		if strings.Contains(out+stderr, secret) {
+			t.Fatal("edit output disclosed a private URL component")
+		}
+	}
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Providers["openai"].BaseURL != rawURL {
+		t.Fatal("blank base URL input changed the stored value")
 	}
 	before, err := os.ReadFile(path)
 	if err != nil {

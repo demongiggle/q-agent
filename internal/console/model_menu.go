@@ -202,7 +202,7 @@ func (c *console) editExtraInteractive() error {
 	for _, key := range []string{"base_url", "thinking"} {
 		currentVal := ""
 		if key == "base_url" {
-			currentVal = current.BaseURL
+			currentVal = displayBaseURL(current.BaseURL)
 		} else {
 			currentVal = current.Thinking
 		}

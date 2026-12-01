@@ -8,21 +8,24 @@ import (
 	"strings"
 )
 
+func displayBaseURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "[invalid URL]"
+	}
+	u.User = nil
+	u.RawQuery = ""
+	u.ForceQuery = false
+	u.Fragment = ""
+	return u.String()
+}
+
 func safeValues(values map[string]any) map[string]any {
 	result := make(map[string]any, len(values))
 	for key, value := range values {
 		if key == "provider.base_url" || strings.HasPrefix(key, "providers.") && strings.HasSuffix(key, ".base_url") {
 			if raw, ok := value.(string); ok && raw != "" {
-				u, err := url.Parse(raw)
-				if err != nil {
-					value = "[invalid URL]"
-				} else {
-					u.User = nil
-					u.RawQuery = ""
-					u.ForceQuery = false
-					u.Fragment = ""
-					value = u.String()
-				}
+				value = displayBaseURL(raw)
 			}
 		}
 		if strings.HasPrefix(key, "mcp.servers.") && strings.HasSuffix(key, ".url") {
