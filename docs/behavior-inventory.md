@@ -297,3 +297,16 @@ inventory check and the Python measurement test.
 Done when every package has a mapped flow or named consumer test (see §2
 table), all gaps have an owner (see §4), and a second reader can reproduce
 all six measurements by running `--check` against the base checkout as in §5.
+
+## 7. Cross-package verification for #116
+
+| Contract | Assertion at its observable boundary |
+| --- | --- |
+| Stable workspace filenames, isolated topic histories and omitted input-only route data | `internal/platform/message_test.go::TestDurableRouteIdentity`, `internal/runtime/queue_test.go::TestQueuedDifferentTopicRunsAfterWithIsolatedHistory` |
+| Frontier filtering and ordering, authorized conversation scope, private export/erasure and archived provenance | `internal/state/learning_frontier_test.go::TestLearningFrontierCandidateVisibilityAndOrder`, `cmd/q-agent/learning_test.go::TestLearningPrivateFrontierLifecycle`, `cmd/q-agent/learning_test.go::TestLearningFrontierUsesOnlyAuthorizedTopic`, `internal/state/learning_governance_test.go::TestLearningArchiveAndExport` |
+| Recent public notes, local topic discovery, Markdown recall and evidence policy | `cmd/q-agent/learning_digest_test.go::TestLearningDigestUsesAuthorizedRecentNotes`, `internal/runtime/recent_test.go::TestLearningFromUnaddressedGroupMessages`, `internal/runtime/learning_recall_test.go::TestLearningRecallInInteractiveChat`, `internal/state/learning_source_policy_test.go::TestLearningSourcePolicyWorker` |
+| Chat model changes, companion settings and workspace routing across restarts, durable memory retry | `internal/runtime/settings_test.go::TestChatSettingsRoutingPersistenceAndDefaults`, `internal/runtime/companion_test.go::TestCompanionFirstSweepDeliveryAndRestart`, `internal/runtime/companion_test.go::TestCompanionGlobalKillSwitchAndMenu`, `internal/runtime/memory_pipeline_test.go::TestDigestRetriesAndBackoffSurviveRestart` |
+| Delivery cursor after restart, redacted tool output at provider boundary, update failure and maintenance rollback | `internal/telegram/client_test.go::TestDeliveryRetryAndResume`, `internal/agent/agent_test.go::TestToolOutputRedactedBeforeDirectProvider`, `internal/update/update_test.go::TestRunFailuresLeaveExecutableIntact`, `internal/maintenance/maintenance_test.go::TestLifecycleOutcomes` |
+| Sandbox refusal, PTY input and cleanup, generated service unit | `internal/sandbox/worker_test.go::TestWorkerRefusesHostExecution`, `internal/process/manager_test.go::TestPTYPromptKeysResizeAndEOF`, `internal/process/manager_test.go::TestTaskCleanupIncludesSeparateJobGroups`, `internal/service/service_test.go::TestRenderedUnitPassesSystemdParserWithSpecialPaths` |
+
+The HTTP and provider cases use fixtures. The opt-in matrix in section 2 gives the commands and prerequisites for kernel isolation, systemd and live-provider observations.
