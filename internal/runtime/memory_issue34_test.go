@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -106,5 +107,20 @@ func TestStructuredDistillMerges(t *testing.T) {
 	merged = mergeMemoryEntries(merged, other)
 	if len(merged) != 2 {
 		t.Fatalf("distinct dropped: %+v", merged)
+	}
+}
+
+func TestDistilledFenceAndNumberedFallback(t *testing.T) {
+	const date = "2026-11-03"
+	for _, tc := range []struct {
+		raw  string
+		want []state.MemoryEntry
+	}{
+		{"```json\n[{\"text\":\"oolong tea\",\"kind\":\"preference\",\"importance\":4}]\n```", []state.MemoryEntry{{Date: date, Text: "oolong tea", Kind: "preference", Importance: 4, Keys: []string{"oolong", "tea"}}}},
+		{"1. oolong tea\n2) green tea", []state.MemoryEntry{{Date: date, Text: "oolong tea", Kind: "fact", Importance: 3, Keys: []string{"oolong", "tea"}}, {Date: date, Text: "green tea", Kind: "fact", Importance: 3, Keys: []string{"green", "tea"}}}},
+	} {
+		if got := parseDistilledNotes(tc.raw, date); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("parse(%q)=%+v want %+v", tc.raw, got, tc.want)
+		}
 	}
 }
