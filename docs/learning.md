@@ -16,18 +16,20 @@ enabled = true
 Restart q-agent after changing the file. With the default memory setting, this
 enables topic discovery from authorized private and group chats, overnight work
 from 02:00 to 05:00 (server-local time) after 30 idle minutes, and chat recall.
-The local Ollama daemon at 127.0.0.1:11434 needs an installed completion model.
-During discovery q-agent selects the first installed local completion model;
-set `auto_research_model` to pin a specific model. Only the rewritten public
-query goes to the search service.
+The selected chat provider and model receive the eligible exchanges to propose
+topics. Changing the model in that chat also changes its next overnight
+discovery. Only the rewritten public query goes to the search service.
 
 Explicit settings take precedence. When either chat type is specified,
 only explicitly enabled types are included. To adopt the defaults from an
 older example, remove the explicit false recall/chat-type settings and the
-empty schedule/model settings that you want to inherit. Keep any domain
+empty schedule setting that you want to inherit. Keep any domain
 filters, excluded terms, timezone and other intentional overrides.
-Set `schedule = ""` to disable overnight runs or `auto_research_model = ""`
-to require manually approved research.
+Set `schedule = ""` to disable overnight runs. To schedule manually approved
+research only, set both chat scopes to false. The old `auto_research_model`
+key is ignored; remove it when upgrading. If the chat uses a hosted provider,
+eligible exchanges (including authorized passive group messages) go to that
+provider for topic selection.
 
 ## Preview a plan
 
@@ -465,29 +467,15 @@ by a policy change is withdrawn before dispatch.
 
 ## Discover and research conversation topics overnight
 
-To pin the model used for automatic topic discovery, set
-`auto_research_model` to an installed model in the local Ollama daemon at
-`http://127.0.0.1:11434`. This model is independent of the chat provider.
-Use a [local-only Ollama daemon](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features).
-Keep `[memory] enabled = true`, opt in to the relevant chat type, and restart
-q-agent.
-
-```toml
-[learning]
-enabled = true
-include_private_chats = true
-chat_recall = true
-schedule = "02:00-05:00"
-timezone = "Asia/Taipei"
-idle_wait = "30m"
-auto_research_model = "qwen3:4b"
-```
+Enable learning and restart the service. The scheduler resolves the model
+using the selected chat’s current /provider and /model settings, falling
+back to the configured chat default.
 
 With no active or manually approved run, the scheduler can read up to 24
 recent items from the past 48 hours in one authorized topic. It reads
 completed exchanges and human group messages delivered by Telegram,
 including messages sent between group members. Mentions and replies to
-q-agent can still trigger immediate handling. The local model can suggest
+q-agent can still trigger immediate handling. The chat model can suggest
 public follow-ups based on statements, recurring subjects, and open
 questions. Topic and term exclusions apply before extraction.
 
@@ -505,8 +493,7 @@ Discovery is attempted at most once per idle window. The worker searches
 for two verified sources for one eligible query and stores a cited note
 when it succeeds. Previously queued automatic queries with the same
 normalized text are skipped. Use `q-agent learning digest` for recent results
-or ask in Telegram with chat recall enabled. Set `auto_research_model = ""` and
-restart q-agent to return to manually approved runs.
+or ask in Telegram with chat recall enabled.
 
 ## Run approved research overnight
 

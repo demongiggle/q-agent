@@ -82,9 +82,6 @@ func TestLearningConfigValidationErrors(t *testing.T) {
 		{"empty schedule window", "[learning]\nenabled = true\nschedule = '02:00-02:00'\n"},
 		{"bad timezone", "[learning]\nenabled = true\ntimezone = 'Not/A_Zone'\n"},
 		{"negative idle_wait", "[learning]\nenabled = true\nidle_wait = '-5m'\n"},
-		{"automatic discovery without schedule", "[learning]\nenabled = true\nschedule = ''\ninclude_private_chats = true\nauto_research_model = 'qwen3:4b'\n"},
-		{"automatic discovery without chat consent", "[learning]\nenabled = true\ninclude_private_chats = false\ninclude_group_chats = false\nschedule = '02:00-05:00'\nauto_research_model = 'qwen3:4b'\n"},
-		{"automatic discovery with cloud model", "[learning]\nenabled = true\nschedule = '02:00-05:00'\ninclude_private_chats = true\nauto_research_model = 'example:cloud'\n"},
 		{"bad idle_wait", "[learning]\nenabled = true\nidle_wait = 'soon'\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -130,14 +127,14 @@ func TestLearningConfigSetAndParseValue(t *testing.T) {
 
 func TestLearningEnabledDefaultsAndOptOuts(t *testing.T) {
 	for _, tc := range []struct {
-		name, overrides, model string
-		schedule, recall       bool
-		dm, group              bool
+		name, overrides  string
+		schedule, recall bool
+		dm, group        bool
 	}{
-		{"one switch", "", "auto", true, true, true, true},
-		{"groups only", "include_group_chats = true", "auto", true, true, false, true},
-		{"manual queue", "auto_research_model = ''", "", true, true, true, true},
-		{"no schedule or recall", "schedule = ''\nchat_recall = false", "", false, false, true, true},
+		{"one switch", "", true, true, true, true},
+		{"groups only", "include_group_chats = true", true, true, false, true},
+		{"legacy model key", "auto_research_model = 'old'", true, true, true, true},
+		{"no schedule or recall", "schedule = ''\nchat_recall = false", false, false, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "config.toml")
@@ -147,7 +144,7 @@ func TestLearningEnabledDefaultsAndOptOuts(t *testing.T) {
 				t.Fatal(err)
 			}
 			p := cfg.Learning.Policy()
-			if cfg.Learning.AutoResearchModel != tc.model || p.Schedule.Enabled != tc.schedule ||
+			if p.Schedule.Enabled != tc.schedule ||
 				p.Recall.ChatEnabled != tc.recall || p.Permissions.IncludePrivateChats != tc.dm ||
 				p.Permissions.IncludeGroupChats != tc.group {
 				t.Fatalf("unexpected learning settings: %+v", cfg.Learning)

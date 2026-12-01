@@ -46,7 +46,7 @@ enabled = true
 include_private_chats = true
 schedule = '23:00-03:00'
 idle_wait = ''
-auto_research_model = ' example:cloud '
+timezone = 'Unknown/Example'
 [mcp.servers.docs]
 transport = 'http'
 url = 'http://example.org/mcp'
@@ -85,13 +85,13 @@ enabled = true
 				t.Fatalf("partially loaded memory/proactive/learning: %+v %+v %+v", c.Memory, c.Proactive, c.Learning)
 			}
 		}},
-		{"learning", "learning.auto_research_model requires an installed local Ollama model", " example:cloud ", " qwen3:4b ", func(t *testing.T, c Config) {
-			if c.Learning.AutoResearchModel != "example:cloud" || c.Learning.IdleWait != "30m" {
+		{"learning", "invalid learning timezone: unknown time zone Unknown/Example", "Unknown/Example", "UTC", func(t *testing.T, c Config) {
+			if c.Learning.Timezone != "Unknown/Example" || c.Learning.IdleWait != "30m" {
 				t.Fatalf("partially loaded learning: %+v", c.Learning)
 			}
 		}},
 		{"MCP", `mcp.servers."docs".url: plain http is only allowed for loopback (127.0.0.0/8, ::1, localhost); use https`, "http://example.org/mcp", "https://example.org/mcp", func(t *testing.T, c Config) {
-			if c.Learning.AutoResearchModel != "qwen3:4b" || c.MCP.Servers["docs"].ConnectTimeout != "" {
+			if c.Learning.Timezone != "UTC" || c.MCP.Servers["docs"].ConnectTimeout != "" {
 				t.Fatalf("partially loaded learning/MCP: %+v %+v", c.Learning, c.MCP)
 			}
 		}},
@@ -254,7 +254,6 @@ func TestLoadSectionDiagnostics(t *testing.T) {
 		{"proactive silence", "[proactive]\nskip_recent_activity = '-1m'", `invalid proactive.skip_recent_activity "-1m": want positive duration`},
 		{"proactive kind", "[proactive]\nkinds = ['other']", `invalid proactive kind "other": want reminder|warmth|comfort|suggestion`},
 		{"proactive group policy", "[proactive]\ngroup_policy = 'other'", `invalid proactive.group_policy "other": want conservative|off|same`},
-		{"automatic research without memory", "[memory]\nenabled = false\n[learning]\nenabled = true\nschedule = '23:00-03:00'\ninclude_group_chats = true\nauto_research_model = 'local'", "learning.auto_research_model requires memory, a learning schedule, and an enabled chat type"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "config.toml")

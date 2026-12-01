@@ -40,6 +40,7 @@ func Values(c Config) map[string]any {
 	walk(reflect.ValueOf(c), "")
 	delete(result, "telegram.approved_user_ids")
 	delete(result, "telegram.approved_chat_ids")
+	delete(result, "learning.auto_research_model")
 	delete(result, "memory.model")
 	delete(result, "proactive.model")
 	return result

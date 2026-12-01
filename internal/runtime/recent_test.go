@@ -2,11 +2,13 @@ package runtime
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
 
 	"q-agent/internal/learning"
+	"q-agent/internal/llm"
 	"q-agent/internal/platform"
 	"q-agent/internal/state"
 	"q-agent/internal/telegram"
@@ -163,13 +165,21 @@ func TestLearningFromUnaddressedGroupMessages(t *testing.T) {
 	}
 
 	const query = "ARM64 DMA cacheability"
-	r.LearningTopics = func(_ context.Context, exchanges []string) ([]string, error) {
+	p := &memoryProvider{complete: func(_ context.Context, req llm.Request, _ int) (string, error) {
+		if req.Model != r.Config.Provider.Model {
+			t.Fatalf("expected default chat model, got %s", req.Model)
+		}
+		var exchanges []string
+		if len(req.Tools) != 0 || len(req.Messages) != 2 || json.Unmarshal([]byte(req.Messages[1].Content), &exchanges) != nil {
+			t.Fatalf("unexpected extraction request: %+v", req)
+		}
 		if len(exchanges) != 3 || !strings.Contains(exchanges[0], group.Text) ||
 			!strings.Contains(exchanges[1], "non-cacheable") || !strings.Contains(exchanges[2], m.Text) {
 			t.Fatalf("unexpected learning input: %q", exchanges)
 		}
-		return []string{query}, nil
-	}
+		return `{"queries":["ARM64 DMA cacheability"]}`, nil
+	}}
+	installMemoryProvider(r, p)
 	searched := false
 	search := nightSearch(func(_ context.Context, q string, _ int) ([]learning.SearchHit, learning.Budget, error) {
 		if q != query {

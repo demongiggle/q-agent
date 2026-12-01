@@ -3,12 +3,14 @@ package runtime
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"q-agent/internal/config"
 	"q-agent/internal/learning"
 	"q-agent/internal/llm"
 	"q-agent/internal/localtools"
@@ -195,13 +197,29 @@ func TestLearningNightDiscoversTopicsFromStatements(t *testing.T) {
 
 	const query = "ARM64 coherent DMA buffer cacheability"
 	analyses, searches := 0, 0
-	r.LearningTopics = func(_ context.Context, exchanges []string) ([]string, error) {
+	r.Config.Providers = map[string]config.Provider{"openai": {Name: "openai", Model: "default-for-provider"}}
+	route := input(1, 1, 0, 1, "")
+	must(t, r.Store.SetChatModel(route.WorkspaceKey(), state.ChatModel{ProviderPinned: true, Provider: "openai", Model: "chosen-in-chat"}))
+	p := &memoryProvider{complete: func(_ context.Context, req llm.Request, _ int) (string, error) {
+		var exchanges []string
+		if len(req.Tools) != 0 || len(req.Messages) != 2 || json.Unmarshal([]byte(req.Messages[1].Content), &exchanges) != nil {
+			t.Fatalf("unexpected extraction request: %+v", req)
+		}
+		if req.Model != "chosen-in-chat" {
+			t.Fatalf("wrong learning model: %q", req.Model)
+		}
 		analyses++
 		if len(exchanges) != 2 || !strings.Contains(exchanges[0], "coherent DMA buffer") ||
 			!strings.Contains(exchanges[1], "CPU uses ARM64") {
 			t.Fatalf("unexpected exchanges: %q", exchanges)
 		}
-		return []string{"internal-only appears", "private@example.org", query}, nil
+		return `{"queries":["internal-only appears","private@example.org","ARM64 coherent DMA buffer cacheability"]}`, nil
+	}}
+	r.Providers = func(c state.Conversation) (llm.Provider, error) {
+		if c.Provider != "openai" {
+			t.Fatalf("wrong learning provider: %q", c.Provider)
+		}
+		return p, nil
 	}
 	const first = "https://example.org/dma"
 	const second = "https://example.net/dma"

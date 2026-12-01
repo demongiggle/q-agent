@@ -16,7 +16,7 @@ import (
 type Learning struct {
 	Enabled             bool     `toml:"enabled"`
 	ChatRecall          bool     `toml:"chat_recall"`
-	AutoResearchModel   string   `toml:"auto_research_model"`
+	AutoResearchModel   string   `toml:"auto_research_model"` // Deprecated. Accepted when reading older files.
 	IncludePrivateChats bool     `toml:"include_private_chats"`
 	IncludeGroupChats   bool     `toml:"include_group_chats"`
 	AllowDomains        []string `toml:"allow_domains"`
@@ -98,10 +98,6 @@ func normalizeLearning(c *Config, data []byte) error {
 		if _, ok := keys["schedule"]; !ok {
 			c.Learning.Schedule = "02:00-05:00"
 		}
-		if _, ok := keys["auto_research_model"]; !ok && c.Memory.Enabled && c.Learning.Schedule != "" &&
-			(c.Learning.IncludePrivateChats || c.Learning.IncludeGroupChats) {
-			c.Learning.AutoResearchModel = "auto"
-		}
 	}
 	if c.Learning.IdleWait == "" {
 		c.Learning.IdleWait = Defaults().Learning.IdleWait
@@ -120,16 +116,6 @@ func normalizeLearning(c *Config, data []byte) error {
 		}
 		if _, _, err := parseScheduleWindow(c.Learning.Schedule); err != nil {
 			return err
-		}
-	}
-	c.Learning.AutoResearchModel = strings.TrimSpace(c.Learning.AutoResearchModel)
-	if c.Learning.AutoResearchModel != "" {
-		if !c.Memory.Enabled || c.Learning.Schedule == "" ||
-			(!c.Learning.IncludePrivateChats && !c.Learning.IncludeGroupChats) {
-			return fmt.Errorf("learning.auto_research_model requires memory, a learning schedule, and an enabled chat type")
-		}
-		if strings.Contains(strings.ToLower(c.Learning.AutoResearchModel), "cloud") {
-			return fmt.Errorf("learning.auto_research_model requires an installed local Ollama model")
 		}
 	}
 	return nil

@@ -163,7 +163,7 @@ recent_max_bytes = 32768
 [learning]
 # Set true and restart to research topics from authorized private and group
 # chats overnight and recall cited notes. Uses memory (enabled by default)
-# and an installed local Ollama chat model at 127.0.0.1:11434.
+# and the selected chat provider/model to extract topics from exchanges.
 enabled = false
 # Optional overrides. Set a chat scope explicitly to select allowed types.
 # include_private_chats = true
@@ -172,7 +172,6 @@ enabled = false
 # schedule = "02:00-05:00" # Server-local time. Empty disables overnight runs.
 # timezone = "Asia/Taipei"
 # idle_wait = "30m"
-# auto_research_model = "auto" # Installed local model name, or "" for manual approval.
 # allow_domains = []
 # block_domains = []
 # excluded_terms = []
