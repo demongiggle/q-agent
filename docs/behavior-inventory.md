@@ -310,3 +310,5 @@ all six measurements by running `--check` against the base checkout as in §5.
 | Sandbox refusal, PTY input and cleanup, generated service unit | `internal/sandbox/worker_test.go::TestWorkerRefusesHostExecution`, `internal/process/manager_test.go::TestPTYPromptKeysResizeAndEOF`, `internal/process/manager_test.go::TestTaskCleanupIncludesSeparateJobGroups`, `internal/service/service_test.go::TestRenderedUnitPassesSystemdParserWithSpecialPaths` |
 
 The HTTP and provider cases use fixtures. The opt-in matrix in section 2 gives the commands and prerequisites for kernel isolation, systemd and live-provider observations.
+
+The [combined source-context results](source-context-results.md) give the six final decisions, file counts, focused test commands and verification results.
