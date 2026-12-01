@@ -182,7 +182,7 @@ func Load(path string) (Config, error) {
 	if err := normalizeProactive(&c); err != nil {
 		return c, err
 	}
-	if err := normalizeLearning(&c); err != nil {
+	if err := normalizeLearning(&c, data); err != nil {
 		return c, err
 	}
 	if err := normalizeMCP(&c); err != nil {

@@ -82,9 +82,6 @@ func TestLearningConfigValidationErrors(t *testing.T) {
 		{"empty schedule window", "[learning]\nenabled = true\nschedule = '02:00-02:00'\n"},
 		{"bad timezone", "[learning]\nenabled = true\ntimezone = 'Not/A_Zone'\n"},
 		{"negative idle_wait", "[learning]\nenabled = true\nidle_wait = '-5m'\n"},
-		{"automatic discovery without schedule", "[learning]\nenabled = true\ninclude_private_chats = true\nauto_research_model = 'qwen3:4b'\n"},
-		{"automatic discovery without chat consent", "[learning]\nenabled = true\nschedule = '02:00-05:00'\nauto_research_model = 'qwen3:4b'\n"},
-		{"automatic discovery with cloud model", "[learning]\nenabled = true\nschedule = '02:00-05:00'\ninclude_private_chats = true\nauto_research_model = 'example:cloud'\n"},
 		{"bad idle_wait", "[learning]\nenabled = true\nidle_wait = 'soon'\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -125,5 +122,33 @@ func TestLearningConfigSetAndParseValue(t *testing.T) {
 	}
 	if !cfg.Learning.Enabled || cfg.Learning.Schedule != "02:00-05:00" || len(cfg.Learning.AllowDomains) != 2 {
 		t.Fatalf("unexpected config after Set: %+v", cfg.Learning)
+	}
+}
+
+func TestLearningEnabledDefaultsAndOptOuts(t *testing.T) {
+	for _, tc := range []struct {
+		name, overrides  string
+		schedule, recall bool
+		dm, group        bool
+	}{
+		{"one switch", "", true, true, true, true},
+		{"groups only", "include_group_chats = true", true, true, false, true},
+		{"legacy model key", "auto_research_model = 'old'", true, true, true, true},
+		{"no schedule or recall", "schedule = ''\nchat_recall = false", false, false, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.toml")
+			writeConfig(t, path, "[learning]\nenabled = true\n"+tc.overrides)
+			cfg, err := Load(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := cfg.Learning.Policy()
+			if p.Schedule.Enabled != tc.schedule ||
+				p.Recall.ChatEnabled != tc.recall || p.Permissions.IncludePrivateChats != tc.dm ||
+				p.Permissions.IncludeGroupChats != tc.group {
+				t.Fatalf("unexpected learning settings: %+v", cfg.Learning)
+			}
+		})
 	}
 }

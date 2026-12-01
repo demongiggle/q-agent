@@ -59,8 +59,9 @@ func (r *Runtime) runNightResearch(ctx context.Context, now time.Time, search le
 	if !cfg.Enabled || window == "" || cfg.Schedule.Window(now.Add(time.Minute)) != window {
 		return nil
 	}
+	discoverTopics := r.Providers != nil && (cfg.Permissions.IncludePrivateChats || cfg.Permissions.IncludeGroupChats)
 	var chats []state.ChatRecordWithKey
-	if cfg.Schedule.IdleMinutes > 0 || r.LearningTopics != nil {
+	if cfg.Schedule.IdleMinutes > 0 || discoverTopics {
 		chats, err = r.Store.ListChats()
 		if err != nil {
 			return err
@@ -90,7 +91,7 @@ func (r *Runtime) runNightResearch(ctx context.Context, now time.Time, search le
 	workCtx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	var discover func(context.Context) ([]string, error)
-	if r.LearningTopics != nil {
+	if discoverTopics {
 		discover = func(ctx context.Context) ([]string, error) {
 			started := time.Now()
 			discoveryCtx, cancel := context.WithTimeout(ctx, 25*time.Second)

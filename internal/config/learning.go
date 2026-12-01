@@ -5,6 +5,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pelletier/go-toml/v2"
+
 	"q-agent/internal/learning"
 )
 
@@ -14,7 +16,7 @@ import (
 type Learning struct {
 	Enabled             bool     `toml:"enabled"`
 	ChatRecall          bool     `toml:"chat_recall"`
-	AutoResearchModel   string   `toml:"auto_research_model"`
+	AutoResearchModel   string   `toml:"auto_research_model"` // Deprecated. Accepted when reading older files.
 	IncludePrivateChats bool     `toml:"include_private_chats"`
 	IncludeGroupChats   bool     `toml:"include_group_chats"`
 	AllowDomains        []string `toml:"allow_domains"`
@@ -73,7 +75,30 @@ func parseScheduleWindow(s string) (start, end string, err error) {
 	return start, end, nil
 }
 
-func normalizeLearning(c *Config) error {
+func normalizeLearning(c *Config, data []byte) error {
+	// Load applies strict decoding first. Track presence separately so false
+	// and empty strings remain meaningful overrides of the enabled defaults.
+	if c.Learning.Enabled {
+		var settings struct {
+			Learning map[string]any `toml:"learning"`
+		}
+		if err := toml.Unmarshal(data, &settings); err != nil {
+			return err
+		}
+		keys := settings.Learning
+		if _, ok := keys["chat_recall"]; !ok {
+			c.Learning.ChatRecall = true
+		}
+		_, dm := keys["include_private_chats"]
+		_, group := keys["include_group_chats"]
+		if !dm && !group {
+			c.Learning.IncludePrivateChats = true
+			c.Learning.IncludeGroupChats = true
+		}
+		if _, ok := keys["schedule"]; !ok {
+			c.Learning.Schedule = "02:00-05:00"
+		}
+	}
 	if c.Learning.IdleWait == "" {
 		c.Learning.IdleWait = Defaults().Learning.IdleWait
 	}
@@ -91,16 +116,6 @@ func normalizeLearning(c *Config) error {
 		}
 		if _, _, err := parseScheduleWindow(c.Learning.Schedule); err != nil {
 			return err
-		}
-	}
-	c.Learning.AutoResearchModel = strings.TrimSpace(c.Learning.AutoResearchModel)
-	if c.Learning.AutoResearchModel != "" {
-		if !c.Memory.Enabled || c.Learning.Schedule == "" ||
-			(!c.Learning.IncludePrivateChats && !c.Learning.IncludeGroupChats) {
-			return fmt.Errorf("learning.auto_research_model requires memory, a learning schedule, and an enabled chat type")
-		}
-		if strings.Contains(strings.ToLower(c.Learning.AutoResearchModel), "cloud") {
-			return fmt.Errorf("learning.auto_research_model requires an installed local Ollama model")
 		}
 	}
 	return nil

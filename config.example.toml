@@ -161,35 +161,20 @@ recent_max_messages = 200
 recent_max_bytes = 32768
 
 [learning]
-# Optional Autonomous Curious Agent (ACA). Opt-in; off by default.
-# Requires [memory] enabled = true for chat capture, chat recall, and
-# overnight scheduled research. Edits apply at the next service start.
+# Set true and restart to research topics from authorized private and group
+# chats overnight and recall cited notes. Uses memory (enabled by default)
+# and the selected chat provider/model to extract topics from exchanges.
 enabled = false
-# Inject matching prior research into interactive Telegram replies.
-chat_recall = false
-# Allow research leads from authorized chats. Groups include observed human
-# messages even without a mention or bot reply, subject to Telegram delivery.
-include_private_chats = false
-include_group_chats = false
-# Optional domain filters for fetched sources.
-# Empty allow_domains allows any public HTTPS domain (except block_domains).
-# Non-empty allow_domains restricts fetched sources to those domains (and their
-# subdomains); you do not need to list the built-in search host.
-allow_domains = []
-block_domains = []
-# Terms excluded from learning, search, and recall.
-excluded_terms = []
-# Overnight research window (HH:MM-HH:MM, 24-hour). Empty disables overnight runs.
-# Requires enabled = true when set.
-schedule = ""
-# Optional local Ollama model at 127.0.0.1:11434 that identifies public
-# research topics in authorized Telegram conversations. Empty keeps manual
-# approval. Requires a schedule and at least one opted-in chat type.
-auto_research_model = ""
-# IANA timezone for the overnight schedule window; empty means server-local time.
-timezone = ""
-# Wait this long after the last chat activity before starting overnight work.
-idle_wait = "30m"
+# Optional overrides. Set a chat scope explicitly to select allowed types.
+# include_private_chats = true
+# include_group_chats = true
+# chat_recall = true
+# schedule = "02:00-05:00" # Server-local time. Empty disables overnight runs.
+# timezone = "Asia/Taipei"
+# idle_wait = "30m"
+# allow_domains = []
+# block_domains = []
+# excluded_terms = []
 
 [mcp]
 # Optional Model Context Protocol servers. q-agent acts as an MCP *client*:
