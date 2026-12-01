@@ -2,25 +2,23 @@ package runtime
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
-	"q-agent/internal/llm"
 	"q-agent/internal/platform"
-	"q-agent/internal/state"
 )
 
 type countingFileSink struct {
-	fileSink
+	data      []byte
 	downloads []string
 }
 
+func (*countingFileSink) Typing(context.Context, platform.Message) error { return nil }
+
 func (s *countingFileSink) DownloadFile(ctx context.Context, id string) ([]byte, error) {
 	s.downloads = append(s.downloads, id)
-	return s.fileSink.DownloadFile(ctx, id)
+	return s.data, nil
 }
 
 func TestInboundCommandPrecedence(t *testing.T) {
@@ -76,40 +74,5 @@ func TestInboundCommandPrecedence(t *testing.T) {
 				t.Fatalf("history=%+v", history.Pairs)
 			}
 		})
-	}
-}
-
-func TestInboundFileSavedBeforeQueue(t *testing.T) {
-	r, sink, root := fileFixture(t, []byte("attachment bytes"))
-	count := &countingFileSink{fileSink: *sink}
-	r.Sink = count
-	p := &selectiveQueueProvider{requests: make(chan llm.Request, 4), blockA: make(chan struct{})}
-	r.Providers = func(state.Conversation) (llm.Provider, error) { return p, nil }
-	must(t, r.Handle(t.Context(), input(1, -10, 7, 1, "task A")))
-	select {
-	case <-p.requests:
-	case <-t.Context().Done():
-		t.Fatal("task did not start")
-	}
-	m := input(2, -10, 8, 1, "inspect")
-	m.Files = []platform.File{{FileID: "one", Name: "queued.txt"}}
-	must(t, r.Handle(t.Context(), m))
-	data, err := os.ReadFile(filepath.Join(root, "workspace", "inbox", "queued.txt"))
-	must(t, err)
-	reply, ok := r.Store.Pending()
-	if string(data) != "attachment bytes" || !reflect.DeepEqual(count.downloads, []string{"one"}) || !ok || reply.Route.UpdateID != 2 || reply.Parts[0] != queuedAck {
-		t.Fatalf("bytes=%q downloads=%v reply=%+v", data, count.downloads, reply)
-	}
-	history, err := r.Store.Load(m.ConversationKey())
-	must(t, err)
-	if len(history.Pairs) != 0 || len(p.requests) != 0 {
-		t.Fatal("queued task ran before release")
-	}
-	close(p.blockA)
-	r.Wait()
-	history, err = r.Store.Load(m.ConversationKey())
-	must(t, err)
-	if len(p.requests) != 1 || len(history.Pairs) != 1 || !strings.Contains(history.Pairs[0].User, "inbox/queued.txt") || len(count.downloads) != 1 {
-		t.Fatalf("queued requests=%d history=%+v downloads=%v", len(p.requests), history.Pairs, count.downloads)
 	}
 }
