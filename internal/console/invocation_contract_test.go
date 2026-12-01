@@ -92,3 +92,29 @@ func TestConsoleConfirmationFileBytes(t *testing.T) {
 		})
 	}
 }
+
+func TestExtraProviderMenuEditListAndRemove(t *testing.T) {
+	path := consoleConfig(t)
+	_, _, err := execute(t, path, "", false, "models", "add", "--provider", "openai", "--model", "first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, stderr, err := execute(t, path, "2\n2\nopenai\nchanged\n\n\n./extra.key\ny\n0\n3\nmissing\n0\n", true, "models")
+	if err != nil || stderr != "provider \"missing\" is not configured\n" || !strings.Contains(out, `providers.openai.model = "changed"`) || !strings.Contains(out, "available: ollama, openai") {
+		t.Fatalf("edit/list: out=%q stderr=%q err=%v", out, stderr, err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, stderr, err = execute(t, path, "2\n3\nopenai\nn\n0\n0\n", true, "models")
+	after, readErr := os.ReadFile(path)
+	if err != nil || stderr != "" || readErr != nil || !bytes.Equal(before, after) || !strings.Contains(out, "Cancelled; no changes saved.") {
+		t.Fatalf("cancel: err=%v stderr=%q read=%v", err, stderr, readErr)
+	}
+	out, stderr, err = execute(t, path, "2\n3\nopenai\nyes\n0\n0\n", true, "models")
+	after, readErr = os.ReadFile(path)
+	if err != nil || stderr != "" || readErr != nil || bytes.Contains(after, []byte("providers.openai")) || !strings.Contains(out, "Extra providers: (none)") {
+		t.Fatalf("remove: err=%v stderr=%q file=%q", err, stderr, after)
+	}
+}
