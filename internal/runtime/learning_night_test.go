@@ -97,6 +97,9 @@ func TestLearningNightResearchReachesChatRecall(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Manual-only scheduling excludes chat inputs from topic discovery.
+	r.Learning.Permissions.IncludePrivateChats = false
+	r.Learning.Permissions.IncludeGroupChats = false
 	tick(inside)
 	if searches != 0 {
 		t.Fatal("an ordinary queued run was picked up without overnight approval")

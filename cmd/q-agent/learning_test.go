@@ -159,11 +159,11 @@ func TestLearningFrontierUsesOnlyAuthorizedTopic(t *testing.T) {
 		out.Reset()
 	}
 	args := []string{"frontier", "--chat-id", "-100", "--topic-id", "7", "--config", app}
-	configure("enabled = true\n")
+	configure("enabled = true\ninclude_group_chats = false\n")
 	if err := runLearning(ctx, args, strings.NewReader(""), out); !errors.Is(err, learning.ErrDenied) {
-		t.Fatalf("missing group opt-in: %v", err)
+		t.Fatalf("group learning explicitly disabled: %v", err)
 	}
-	configure("enabled = true\ninclude_group_chats = true\n")
+	configure("enabled = true\n")
 	for range 2 {
 		if err := runLearning(ctx, args, strings.NewReader(""), out); err != nil {
 			t.Fatal(err)
