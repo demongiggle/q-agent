@@ -235,10 +235,15 @@ func TestModelsListUsesProviderNotCompletion(t *testing.T) {
 			if err := config.Update(path, map[string]any{"provider.name": provider, "provider.base_url": server.URL, "provider.api_key_env": "LIST_KEY"}); err != nil {
 				t.Fatal(err)
 			}
-			out, _, err := execute(t, path, "", false, "models", "list", "--json")
-			if err != nil || strings.TrimSpace(out) != `["a","z"]` || calls != 1 {
+			out, stderr, err := execute(t, path, "", false, "models", "list", "--json")
+			if err != nil || strings.TrimSpace(out) != `["a","z"]` || stderr != "" || calls != 1 {
 				t.Fatalf("out=%s err=%v calls=%d", out, err, calls)
 			}
+			out, stderr, err = execute(t, path, "", false, "models", "list")
+			if err != nil || out != "\"a\"\n\"z\"\n" || stderr != "" || calls != 2 {
+				t.Fatalf("human list stdout=%q stderr=%q calls=%d err=%v", out, stderr, calls, err)
+			}
+
 		})
 	}
 }
