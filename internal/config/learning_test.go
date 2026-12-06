@@ -133,11 +133,13 @@ func TestLearningEnabledDefaultsAndOptOuts(t *testing.T) {
 		name, overrides  string
 		schedule, recall bool
 		dm, group        bool
+		partial          bool
 	}{
-		{"one switch", "", true, true, true, true},
-		{"groups only", "include_group_chats = true", true, true, false, true},
-		{"legacy model key", "auto_research_model = 'old'", true, true, true, true},
-		{"no schedule or recall", "schedule = ''\nchat_recall = false", false, false, true, true},
+		{"one switch", "", true, true, true, true, true},
+		{"groups only", "include_group_chats = true", true, true, false, true, true},
+		{"legacy model key", "auto_research_model = 'old'", true, true, true, true, true},
+		{"no schedule or recall", "schedule = ''\nchat_recall = false", false, false, true, true, true},
+		{"two sources required", "allow_partial = false", true, true, true, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "config.toml")
@@ -147,7 +149,7 @@ func TestLearningEnabledDefaultsAndOptOuts(t *testing.T) {
 				t.Fatal(err)
 			}
 			p := cfg.Learning.Policy()
-			if p.Schedule.Enabled != tc.schedule ||
+			if p.Schedule.Enabled != tc.schedule || p.AllowPartial != tc.partial ||
 				p.Recall.ChatEnabled != tc.recall || p.Permissions.IncludePrivateChats != tc.dm ||
 				p.Permissions.IncludeGroupChats != tc.group {
 				t.Fatalf("unexpected learning settings: %+v", cfg.Learning)

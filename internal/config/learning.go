@@ -96,6 +96,9 @@ func normalizeLearning(c *Config, data []byte) error {
 			return err
 		}
 		keys := settings.Learning
+		if _, ok := keys["allow_partial"]; !ok {
+			c.Learning.AllowPartial = true
+		}
 		if _, ok := keys["chat_recall"]; !ok {
 			c.Learning.ChatRecall = true
 		}
