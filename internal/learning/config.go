@@ -118,9 +118,15 @@ type ScheduleConfig struct {
 	IdleMinutes int    `json:"idle_minutes"`
 }
 
+const (
+	IsolationChat   = "chat"
+	IsolationGlobal = "global"
+)
+
 type Config struct {
 	SchemaVersion    string                `json:"schema_version"`
 	Enabled          bool                  `json:"enabled"`
+	Isolation        string                `json:"isolation,omitempty"`
 	TelemetryEnabled bool                  `json:"telemetry_enabled,omitempty"`
 	Schedule         ScheduleConfig        `json:"schedule"`
 	Permissions      PermissionConfig      `json:"permissions"`
@@ -152,6 +158,9 @@ func DefaultConfig() Config {
 }
 
 func (c Config) Validate() error {
+	if c.Isolation != "" && c.Isolation != IsolationChat && c.Isolation != IsolationGlobal {
+		return fmt.Errorf("learning.isolation must be chat or global")
+	}
 	if c.SchemaVersion != SchemaVersion {
 		return fmt.Errorf("unsupported learning config schema version")
 	}

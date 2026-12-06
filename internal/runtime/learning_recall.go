@@ -58,7 +58,7 @@ func (r *Runtime) taskHistory(ctx context.Context, m platform.Message, conv stat
 	limit := r.memoryContextBytes()
 	var recall researchRecall
 	if interactive && r.learningRecallAllowed(m) {
-		recall = r.researchRecall(ctx, r.Learning, m.Text, min(limit/3, 2000))
+		recall = r.researchRecall(ctx, r.Learning, m, min(limit/3, 2000))
 	}
 	if recall.content == "" {
 		return r.memoryHistoryWithin(m, conv, m.Text, limit), recall
@@ -71,15 +71,15 @@ func (r *Runtime) taskHistory(ctx context.Context, m platform.Message, conv stat
 	return history, recall
 }
 
-func (r *Runtime) researchRecall(ctx context.Context, cfg learning.Config, query string, budget int) researchRecall {
+func (r *Runtime) researchRecall(ctx context.Context, cfg learning.Config, route platform.Message, budget int) researchRecall {
 	var result researchRecall
 	budget -= len(priorResearchInstruction)
-	if budget < 185 || strings.TrimSpace(query) == "" {
+	if budget < 185 || strings.TrimSpace(route.Text) == "" {
 		return result
 	}
 	allow := r.learningAllowFunc()
 	repo := state.NewLearningRepository(r.Config.StateDir, nil)
-	hits, err := repo.RecallPublic(ctx, cfg, query, allow, 4)
+	hits, err := repo.RecallLearning(ctx, cfg, state.ChatResearchPartition(cfg, route.Platform, route.ChatID), route.Text, allow, 4)
 	if err != nil {
 		if !errors.Is(err, learning.ErrDenied) && !errors.Is(err, learning.ErrRecallQuery) && ctx.Err() == nil {
 			r.report(fmt.Errorf("load prior research: %w", err))

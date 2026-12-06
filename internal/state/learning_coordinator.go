@@ -116,7 +116,7 @@ func (c *LearningCoordinator) load(id string) (storedLearningRun, error) {
 		return result, fmt.Errorf("decode learning run: %w", err)
 	}
 	if result.Run.ID != id || result.Run.SchemaVersion != learning.SchemaVersion ||
-		result.PartitionKey == "" || result.Version == 0 ||
+		(result.PartitionKey != "public" && !learningScopeKey.MatchString(result.PartitionKey)) || result.Version == 0 ||
 		(result.ExpiresAt != nil && result.Fence == 0) {
 		return result, fmt.Errorf("invalid learning run record")
 	}
@@ -228,11 +228,7 @@ func (c *LearningCoordinator) Release(ctx context.Context, lease learning.Lease)
 	return nil
 }
 
-func (c *LearningCoordinator) guard(ctx context.Context, partition learning.Partition, lease learning.Lease, operationID string, write func() error) error {
-	key, err := learningPartitionKey(partition)
-	if err != nil {
-		return err
-	}
+func (c *LearningCoordinator) guard(ctx context.Context, key string, lease learning.Lease, operationID string, write func() error) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err := ctx.Err(); err != nil {

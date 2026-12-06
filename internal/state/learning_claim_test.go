@@ -93,7 +93,7 @@ func TestLearningClaimDraftAndRecovery(t *testing.T) {
 			crash := errors.New("interrupted after writing the commit")
 			if tc.interrupt {
 				guard := c.repo.guard
-				c.repo.guard = func(ctx context.Context, p learning.Partition, lease learning.Lease, op string, write func() error) error {
+				c.repo.guard = func(ctx context.Context, p string, lease learning.Lease, op string, write func() error) error {
 					if err := guard(ctx, p, lease, op, write); err != nil {
 						return err
 					}

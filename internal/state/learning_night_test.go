@@ -14,7 +14,7 @@ func TestLearningNightPrefersManualApproval(t *testing.T) {
 	ctx := context.Background()
 	c := NewLearningCoordinator(t.TempDir())
 	cfg := learning.DefaultConfig()
-	cfg.Enabled, cfg.Schedule.Enabled = true, true
+	cfg.Enabled, cfg.Schedule.Enabled, cfg.Isolation = true, true, learning.IsolationGlobal
 	allow := func(string) bool { return true }
 	const question = "An operator-approved question"
 	id, err := c.EnqueueResearch(ctx, cfg, question, 1)
@@ -24,10 +24,10 @@ func TestLearningNightPrefersManualApproval(t *testing.T) {
 	if err := c.ScheduleResearch(ctx, cfg, id, allow); err != nil {
 		t.Fatal(err)
 	}
-	discover := func(context.Context) ([]string, error) {
+	discover := &NightTopicDiscovery{Queries: func(context.Context) (learning.Partition, []string, error) {
 		t.Fatal("manual approval must run before automatic topic discovery")
-		return nil, nil
-	}
+		return learning.Partition{}, nil, nil
+	}}
 	search := discoverySearch(func(_ context.Context, query string, _ int) ([]learning.SearchHit, learning.Budget, error) {
 		if query != question {
 			t.Fatalf("unexpected search query %q", query)
@@ -55,22 +55,27 @@ func TestLearningNightRecoversStagedDiscovery(t *testing.T) {
 			dir := t.TempDir()
 			cfg := learning.DefaultConfig()
 			cfg.Enabled, cfg.Schedule.Enabled = true, true
+			partition := ChatResearchPartition(cfg, "telegram", 123)
+			key, err := learningPartitionKey(partition)
+			if err != nil {
+				t.Fatal(err)
+			}
 			allow := func(string) bool { return true }
 			const window, query = "2026-11-22", "A recovered public query"
-			id := automaticResearchID("run", query)
+			id := automaticResearchID("run", key, query)
 			path := filepath.Join(dir, "learning", "night.json")
 			if err := Atomic(path, learningNight{
-				Window: window, DiscoveryWindow: window, Automatic: true, StagedQuery: query, Active: id,
+				Window: window, DiscoveryWindow: window, Automatic: true, StagedQuery: query, StagedPartition: key, Active: id,
 			}); err != nil {
 				t.Fatal(err)
 			}
 
-			var discover func(context.Context) ([]string, error)
+			var discover *NightTopicDiscovery
 			if enabled {
-				discover = func(context.Context) ([]string, error) {
+				discover = &NightTopicDiscovery{Eligible: []learning.Partition{partition}, Queries: func(context.Context) (learning.Partition, []string, error) {
 					t.Fatal("recovered query must not be extracted again")
-					return nil, nil
-				}
+					return learning.Partition{}, nil, nil
+				}}
 			}
 			search := discoverySearch(func(_ context.Context, got string, _ int) ([]learning.SearchHit, learning.Budget, error) {
 				if !enabled || got != query {
@@ -84,11 +89,15 @@ func TestLearningNightRecoversStagedDiscovery(t *testing.T) {
 				t.Fatal(err)
 			}
 			night, err := loadLearningNight(path)
-			if err != nil || night.Active != "" || night.StagedQuery != "" || night.Automatic {
+			if err != nil || night.Active != "" || night.StagedQuery != "" || night.StagedPartition != "" || night.Automatic {
 				t.Fatalf("admission was not cleared: %+v, %v", night, err)
 			}
 			status, err := c.ResearchStatus(ctx, cfg, id, allow)
 			if enabled {
+				run, loadErr := c.load(id)
+				if loadErr != nil || run.PartitionKey != key {
+					t.Fatalf("recovered run partition = %q, %v", run.PartitionKey, loadErr)
+				}
 				if err != nil || status.Spent.Requests != 1 {
 					t.Fatalf("recovered run did not search: %+v, %v", status, err)
 				}

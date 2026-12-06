@@ -63,7 +63,7 @@ func (c *LearningCoordinator) readAuthorizedResearch(ctx context.Context, cfg le
 	if err != nil {
 		return storedLearningRun{}, err
 	}
-	if record.PartitionKey != "public" || record.Question == "" || !allow(record.Question) ||
+	if record.Question == "" || !allow(record.Question) ||
 		cfg.Permissions.Excludes(learning.ConversationTurn{Transcript: record.Question}) {
 		return storedLearningRun{}, learning.ErrDenied
 	}
@@ -397,7 +397,7 @@ func (c *LearningCoordinator) workResearch(ctx context.Context, cfg learning.Con
 				return result, nil
 			}
 			if cp.ResearchClaim != nil {
-				knowledge, err := c.repo.load("public")
+				knowledge, err := c.repo.load(record.PartitionKey)
 				if err != nil {
 					return result, err
 				}
@@ -546,11 +546,11 @@ func (c *LearningCoordinator) commitResearch(ctx context.Context, cfg learning.C
 	}
 	cp := run.Checkpoint
 	refs := checkpointResearchReferences(cp)
-	partition := learning.Partition{Public: true}
-	next, err := c.repo.Snapshot(ctx, partition)
+	data, err := c.repo.load(record.PartitionKey)
 	if err != nil {
 		return err
 	}
+	next := data.Snapshot
 	note := learning.Note{
 		Record: refs[0].Source.Record, ID: run.ID, Title: plan.Goal, Revision: 1, BodyRef: "note:" + run.ID,
 		Summary: "Public source retrieved. Relevance and factual claims have not been reviewed.",
@@ -614,7 +614,7 @@ func (c *LearningCoordinator) commitResearch(ctx context.Context, cfg learning.C
 		}
 	}
 	next.Notes = append(next.Notes, note)
-	_, err = c.repo.commit(ctx, partition, next.Version, lease, cp.OperationID, next, change, conflict)
+	_, err = c.repo.commit(ctx, record.PartitionKey, next.Version, lease, cp.OperationID, next, change, conflict)
 	if errors.Is(err, ErrLearningPartitionFull) {
 		return errors.Join(err, c.failResearchCommit(ctx, lease, "storage_limit"))
 	}

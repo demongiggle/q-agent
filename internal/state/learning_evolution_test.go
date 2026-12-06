@@ -15,7 +15,7 @@ import (
 func TestLearningClaimEvolutionAndHistory(t *testing.T) {
 	ctx := context.Background()
 	public := learning.Partition{Public: true}
-	repo := NewLearningRepository(t.TempDir(), func(_ context.Context, _ learning.Partition, _ learning.Lease, _ string, write func() error) error {
+	repo := NewLearningRepository(t.TempDir(), func(_ context.Context, _ string, _ learning.Lease, _ string, write func() error) error {
 		return write()
 	})
 	cfg := learning.DefaultConfig()

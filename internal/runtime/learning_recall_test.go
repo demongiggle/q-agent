@@ -19,7 +19,7 @@ import (
 
 func TestLearningRecallInInteractiveChat(t *testing.T) {
 	r, _, provider := fixture(t)
-	r.Learning = learning.DefaultConfig()
+	r.Learning = globalLearningRecallConfig()
 	r.Learning.Enabled = true
 	r.Learning.Recall = learning.RecallConfig{ChatEnabled: true, AuditEnabled: true}
 	r.Learning.Permissions.AllowDomains = []string{"example.org"}
@@ -64,6 +64,11 @@ func TestLearningRecallInInteractiveChat(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
+	r.Learning.Isolation = learning.IsolationChat
+	if _, recall := r.taskHistory(ctx, input(1, 1, 0, 1, query), state.Conversation{}, true); recall.content != "" {
+		t.Fatalf("default isolation recalled legacy global data: %q", recall.content)
+	}
+	r.Learning.Isolation = learning.IsolationGlobal
 	before, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -151,4 +156,10 @@ func TestLearningRecallInInteractiveChat(t *testing.T) {
 	if _, recalled := r.taskHistory(ctx, input(20, 1, 0, 1, query), state.Conversation{}, true); recalled.content != "" {
 		t.Fatal("policy revocation did not take effect on the next response")
 	}
+}
+
+func globalLearningRecallConfig() learning.Config {
+	cfg := learning.DefaultConfig()
+	cfg.Isolation = learning.IsolationGlobal
+	return cfg
 }

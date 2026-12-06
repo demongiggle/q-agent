@@ -169,6 +169,7 @@ enabled = false
 # include_private_chats = true
 # include_group_chats = true
 # chat_recall = true
+# isolation = "chat" # Default. "global" shares notes across authorized chats.
 # schedule = "02:00-05:00" # Server-local time. Empty disables overnight runs.
 # timezone = "Asia/Taipei"
 # idle_wait = "30m"

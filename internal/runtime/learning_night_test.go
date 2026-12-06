@@ -261,4 +261,28 @@ func TestLearningNightDiscoversTopicsFromStatements(t *testing.T) {
 	if !strings.Contains(recall.content, first) || !strings.Contains(recall.content, second) {
 		t.Fatalf("missing recalled sources: %q", recall.content)
 	}
+	// A topic is a thread within the chat. It uses the same notes.
+	sameChat := input(7, 1, 7, 1, query)
+	_, recall = r.taskHistory(ctx, sameChat, state.Conversation{}, true)
+	if !strings.Contains(recall.content, first) {
+		t.Fatalf("same chat did not receive its notes: %q", recall.content)
+	}
+	r.Config.Telegram.AllowedUsers = append(r.Config.Telegram.AllowedUsers, 2)
+	otherChat := input(8, 2, 0, 2, query)
+	_, recall = r.taskHistory(ctx, otherChat, state.Conversation{}, true)
+	if recall.content != "" {
+		t.Fatalf("automatic recall crossed chat boundaries: %q", recall.content)
+	}
+	for _, tc := range []struct {
+		tools *learningTools
+		want  bool
+	}{
+		{tools: &learningTools{runtime: r, owner: sameChat}, want: true},
+		{tools: &learningTools{runtime: r, owner: otherChat}},
+	} {
+		body, err := tc.tools.Execute(ctx, llm.ToolCall{Name: learningRecallName, Arguments: json.RawMessage(`{}`)})
+		if err != nil || strings.Contains(body, first) != tc.want {
+			t.Fatalf("explicit recall in chat %d = %q, %v", tc.tools.owner.ChatID, body, err)
+		}
+	}
 }
