@@ -23,6 +23,11 @@ func (c *LearningCoordinator) advanceMultiSource(ctx context.Context, lease lear
 		run.State, run.StopReason, cp.NextIntent = learning.RunUnresolved, reason, ""
 		return c.Checkpoint(ctx, lease, current.Version, run)
 	}
+	finishPartial := func() {
+		cp.ResearchDraft = true
+		run.CoverageScore = 0.5
+		run.State, cp.NextIntent = learning.RunValidating, "validate"
+	}
 	if len(cp.ResearchReferences) != 0 && !c.researchCitationAllowed(cfg, allow, run) {
 		run.CoverageScore = 0
 		return stop("policy_changed")
@@ -48,6 +53,10 @@ func (c *LearningCoordinator) advanceMultiSource(ctx context.Context, lease lear
 			return stop("interrupted_provider_call")
 		}
 		if attempt >= len(cp.ResearchCandidates) {
+			if canKeepResearchDraft(cfg, plan, cp, draftClaims) {
+				finishPartial()
+				return c.Checkpoint(ctx, lease, current.Version, run)
+			}
 			return stop("insufficient_independent_sources")
 		}
 		uri := cp.ResearchCandidates[attempt]
@@ -58,7 +67,7 @@ func (c *LearningCoordinator) advanceMultiSource(ctx context.Context, lease lear
 	default:
 		return fmt.Errorf("invalid multi-source checkpoint intent")
 	}
-	if errors.Is(err, ErrLearningBudget) || ctx.Err() != nil {
+	if ctx.Err() != nil {
 		return err
 	}
 	latest, loadErr := c.Get(ctx, lease.RunID)
@@ -67,6 +76,14 @@ func (c *LearningCoordinator) advanceMultiSource(ctx context.Context, lease lear
 	}
 	current, run = latest, latest.Run
 	cp = run.Checkpoint
+	if errors.Is(err, ErrLearningBudget) {
+		if terminalLearningRun(run.State) || !canKeepResearchDraft(cfg, plan, cp, draftClaims) {
+			return err
+		}
+		finishPartial()
+		cp.ResearchRequests = run.Spent.Requests
+		return c.Checkpoint(ctx, lease, current.Version, run)
+	}
 	if terminalLearningRun(run.State) {
 		return nil
 	}
@@ -100,11 +117,21 @@ func (c *LearningCoordinator) advanceMultiSource(ctx context.Context, lease lear
 				run.State, cp.NextIntent = learning.RunValidating, "validate"
 			}
 		} else if cp.ResearchAttempt == len(cp.ResearchCandidates) {
-			run.State, run.StopReason, cp.NextIntent = learning.RunUnresolved, "insufficient_independent_sources", ""
+			if canKeepResearchDraft(cfg, plan, cp, draftClaims) {
+				finishPartial()
+			} else {
+				run.State, run.StopReason, cp.NextIntent = learning.RunUnresolved, "insufficient_independent_sources", ""
+			}
 		}
 	}
 	cp.ResearchRequests = run.Spent.Requests
 	return c.Checkpoint(ctx, lease, current.Version, run)
+}
+
+func canKeepResearchDraft(cfg learning.Config, plan learning.Plan, cp *learning.Checkpoint, draftClaims bool) bool {
+	refs := cp.ResearchReferences
+	return cfg.AllowPartial && !draftClaims && plan.EvidenceRequirements.MinIndependentSources == 2 &&
+		len(refs) == 1 && refs[0].Evidence != nil && !plan.EvidenceRequirements.HasRequiredSources(refs)
 }
 
 func independentResearchCandidates(uris []string) []string {

@@ -126,6 +126,7 @@ const (
 type Config struct {
 	SchemaVersion    string                `json:"schema_version"`
 	Enabled          bool                  `json:"enabled"`
+	AllowPartial     bool                  `json:"allow_partial,omitempty"`
 	Isolation        string                `json:"isolation,omitempty"`
 	TelemetryEnabled bool                  `json:"telemetry_enabled,omitempty"`
 	Schedule         ScheduleConfig        `json:"schedule"`

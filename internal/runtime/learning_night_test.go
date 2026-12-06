@@ -179,6 +179,7 @@ func TestLearningNightDiscoversTopicsFromStatements(t *testing.T) {
 	cfg := learning.DefaultConfig()
 	cfg.Enabled, cfg.Schedule.Enabled, cfg.Recall.ChatEnabled = true, true, true
 	cfg.Permissions.IncludePrivateChats = true
+	cfg.AllowPartial = true
 	cfg.Permissions.ExcludedTerms = []string{"internal-only"}
 	r.Learning = cfg
 
@@ -225,19 +226,15 @@ func TestLearningNightDiscoversTopicsFromStatements(t *testing.T) {
 		return p, nil
 	}
 	const first = "https://example.org/dma"
-	const second = "https://example.net/dma"
 	search := nightSearch(func(_ context.Context, q string, _ int) ([]learning.SearchHit, learning.Budget, error) {
 		searches++
 		if q != query {
 			t.Fatalf("unexpected public query: %q", q)
 		}
-		return []learning.SearchHit{{URI: first}, {URI: second}}, learning.Budget{Requests: 1}, nil
+		return []learning.SearchHit{{URI: first}}, learning.Budget{Requests: 1}, nil
 	})
 	fetch := nightFetch(func(_ context.Context, uri string, _ int64) (learning.FetchedDocument, learning.Budget, error) {
 		body := "ARM64 coherent DMA buffer cacheability is determined by platform properties."
-		if uri == second {
-			body = "Coherent ARM64 DMA buffers may require non-cacheable CPU mappings on some platforms."
-		}
 		return learning.FetchedDocument{
 			MediaType: "text/plain", Body: []byte(body), Source: learning.Source{
 				Record: learning.Record{SchemaVersion: learning.SchemaVersion, CreatedAt: inside, UpdatedAt: inside},
@@ -258,7 +255,7 @@ func TestLearningNightDiscoversTopicsFromStatements(t *testing.T) {
 		t.Fatalf("discovery=%d search=%d, want one discovery per window and one search total", analyses, searches)
 	}
 	_, recall := r.taskHistory(ctx, input(6, 1, 0, 1, query), state.Conversation{}, true)
-	if !strings.Contains(recall.content, first) || !strings.Contains(recall.content, second) {
+	if !strings.Contains(recall.content, first) || !strings.Contains(recall.content, "Draft / unverified") {
 		t.Fatalf("missing recalled sources: %q", recall.content)
 	}
 	// A topic is a thread within the chat. It uses the same notes.

@@ -246,6 +246,11 @@ func publicRecallView(snapshot learning.KnowledgeSnapshot, cfg learning.Config, 
 		if !valid || !matches {
 			continue
 		}
+		if len(note.CandidateURIs) != 0 {
+			note.CandidateURIs = slices.DeleteFunc(slices.Clone(note.CandidateURIs), func(uri string) bool {
+				return !cfg.Permissions.ResearchURI(uri) || !allowed(uri)
+			})
+		}
 		noteClaims := note.ClaimIDs
 		note.ClaimIDs = nil
 		for _, id := range noteClaims {

@@ -32,6 +32,7 @@ type LearningWorkerResult struct {
 	State         learning.RunState          `json:"state"`
 	StopReason    string                     `json:"stop_reason,omitempty"`
 	ResumeState   learning.RunState          `json:"resume_state,omitempty"`
+	Draft         bool                       `json:"draft,omitempty"`
 	SummaryStatus string                     `json:"summary_status,omitempty"`
 	CoverageScore float64                    `json:"coverage_score"`
 	EvidenceIDs   []string                   `json:"evidence_ids,omitempty"`
@@ -84,6 +85,7 @@ func researchWorkerResult(record storedLearningRun) LearningWorkerResult {
 	if cp := run.Checkpoint; cp != nil {
 		result.SummaryStatus = cp.ResearchSummaryStatus
 		if run.State == learning.RunCompleted {
+			result.Draft = cp.ResearchDraft
 			if cp.ResearchClaim != nil {
 				result.ClaimID = cp.ResearchClaim.ID
 				if cp.PublishedClaimID != "" {
@@ -219,7 +221,7 @@ func (c *LearningCoordinator) workResearch(ctx context.Context, cfg learning.Con
 		QuestionID: platform.WorkspaceKey(strings.ToLower(strings.Join(strings.Fields(question), " ")), 0),
 		Version:    1, Budget: cfg.PerQuestion, Subquestions: []string{question},
 		Steps: []string{"discover", "fetch", "select_excerpt", "record_source"}, AllowedSourceClasses: []string{"public"},
-		StopConditions: []string{"source_recorded", "independent_excerpts_recorded", "authority_source_recorded",
+		StopConditions: []string{"source_recorded", "independent_excerpts_recorded", "authority_source_recorded", "partial_source_recorded",
 			"no_qualified_source", "insufficient_independent_sources", "insufficient_claim_evidence", "budget_exhausted", "cancelled"},
 		EvidenceRequirements: cfg.ResearchRequirements(sourceTarget),
 	}
@@ -369,7 +371,7 @@ func (c *LearningCoordinator) workResearch(ctx context.Context, cfg learning.Con
 				cp.ResearchURI, cp.NextIntent = uri, "fetch"
 			}
 		case learning.RunValidating:
-			if sourceTarget == 2 && !plan.EvidenceRequirements.HasRequiredSources(cp.ResearchReferences) {
+			if sourceTarget == 2 && !researchSourceRequirementMet(cfg, plan, cp) {
 				run.State, run.StopReason = learning.RunUnresolved, "insufficient_independent_sources"
 				break
 			}
@@ -413,7 +415,9 @@ func (c *LearningCoordinator) workResearch(ctx context.Context, cfg learning.Con
 			run.State, run.StopReason = learning.RunCompleted, "source_recorded"
 			if sourceTarget == 2 {
 				run.StopReason = "independent_excerpts_recorded"
-				if len(cp.ResearchReferences) == 1 {
+				if cp.ResearchDraft {
+					run.StopReason = "partial_source_recorded"
+				} else if len(cp.ResearchReferences) == 1 {
 					run.StopReason = "authority_source_recorded"
 				}
 			}
@@ -541,7 +545,7 @@ func (c *LearningCoordinator) commitResearch(ctx context.Context, cfg learning.C
 		return err
 	}
 	if !c.researchCitationAllowed(cfg, allow, run) ||
-		(record.SourceTarget == 2 && !plan.EvidenceRequirements.HasRequiredSources(run.Checkpoint.ResearchReferences)) {
+		(record.SourceTarget == 2 && !researchSourceRequirementMet(cfg, plan, run.Checkpoint)) {
 		return c.failResearchCommit(ctx, lease, "policy_changed")
 	}
 	cp := run.Checkpoint
@@ -580,6 +584,17 @@ func (c *LearningCoordinator) commitResearch(ctx context.Context, cfg learning.C
 			}
 			note.EvidenceIDs = append(note.EvidenceIDs, evidence.ID)
 			note.Summary = "Public source retrieved with a matching excerpt. Factual claims have not been reviewed."
+		}
+	}
+	if cp.ResearchDraft {
+		note.Draft, note.CoverageScore = true, run.CoverageScore
+		note.Summary = "One source yielded a matching excerpt. This draft has not been independently cross-checked."
+		for _, uri := range cp.ResearchCandidates {
+			if !slices.ContainsFunc(refs, func(ref learning.ResearchReference) bool { return ref.Source.CanonicalURI == uri }) &&
+				cfg.Permissions.ResearchURI(uri) && allow(uri) &&
+				!cfg.Permissions.Excludes(learning.ConversationTurn{Transcript: uri}) {
+				note.CandidateURIs = append(note.CandidateURIs, uri)
+			}
 		}
 	}
 	if len(refs) > 1 {
@@ -653,6 +668,13 @@ func (c *LearningCoordinator) researchCitationAllowed(cfg learning.Config, allow
 	}
 	return cp.ResearchSummary == "" || (cp.ResearchEvidence != nil && allow(cp.ResearchSummary) &&
 		!cfg.Permissions.Excludes(learning.ConversationTurn{Transcript: cp.ResearchSummary}))
+}
+
+func researchSourceRequirementMet(cfg learning.Config, plan learning.Plan, cp *learning.Checkpoint) bool {
+	if cp.ResearchDraft {
+		return canKeepResearchDraft(cfg, plan, cp, cp.ResearchClaim != nil)
+	}
+	return plan.EvidenceRequirements.HasRequiredSources(cp.ResearchReferences)
 }
 
 func checkpointResearchReferences(cp *learning.Checkpoint) []learning.ResearchReference {

@@ -14,6 +14,7 @@ import (
 // Disabled by default (enabled = false). Internal budgets, selection quotas,
 // and source rules use conservative built-in defaults.
 type Learning struct {
+	AllowPartial        bool     `toml:"allow_partial"`
 	Isolation           string   `toml:"isolation"`
 	Enabled             bool     `toml:"enabled"`
 	ChatRecall          bool     `toml:"chat_recall"`
@@ -35,6 +36,7 @@ func (l Learning) Policy() learning.Config {
 	cfg := learning.DefaultConfig()
 	cfg.Enabled = l.Enabled
 	cfg.Isolation = l.Isolation
+	cfg.AllowPartial = l.AllowPartial
 	cfg.Recall.ChatEnabled = l.ChatRecall
 	cfg.Permissions.IncludePrivateChats = l.IncludePrivateChats
 	cfg.Permissions.IncludeGroupChats = l.IncludeGroupChats

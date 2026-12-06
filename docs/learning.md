@@ -123,9 +123,16 @@ checks. Establishing factual agreement and publisher relationships still
 requires further review.
 
 Two-source runs checkpoint each attempted fetch. A completed run commits
-both excerpts in the same transaction. If collection stops early, partial
-coverage remains available in status and the knowledge store receives no
-partial note. The default single-source path still supports
+both excerpts in the same transaction. By default, an incomplete run
+reports its coverage in status. To keep a draft at 50% coverage, set
+`allow_partial = true` under `[learning]` and restart q-agent. If candidates or
+the fetch budget run out after one source yielded a verified matching
+excerpt, the worker saves an **unverified single-source draft** in the
+run's partition. Search hits alone cannot produce a note. Status reports
+`draft: true` and `partial_source_recorded`, and chat recall and Markdown
+show the verification label. Other candidate URLs are retained in the
+draft's JSON as research leads. Claim drafting still applies its usual
+evidence rules. The manual single-source path supports
 `learning work --summarize`.
 
 ## Apply publication and authority rules
@@ -500,7 +507,8 @@ raw chat and topic IDs.
 
 Discovery is attempted at most once per idle window. The worker searches
 for two verified sources for one eligible query and stores a cited note
-when it succeeds. Previously queued automatic queries with the same
+when it succeeds. With `allow_partial = true`, it can also save a one-source
+draft. Previously queued automatic queries with the same
 normalized text are skipped within each partition. Use
 `q-agent learning digest --chat-id ID` for recent results
 or ask in Telegram with chat recall enabled.
