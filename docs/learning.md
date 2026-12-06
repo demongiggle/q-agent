@@ -16,6 +16,8 @@ enabled = true
 Restart q-agent after changing the file. With the default memory setting, this
 enables topic discovery from authorized private and group chats, overnight work
 from 02:00 to 05:00 (server-local time) after 30 idle minutes, and chat recall.
+Learning keeps an unverified draft when one source yields a matching excerpt
+and a second independent source cannot be collected.
 The selected chat provider and model receive the eligible exchanges to propose
 topics. Changing the model in that chat also changes its next overnight
 discovery. Only the rewritten public query goes to the search service.
@@ -114,7 +116,7 @@ entry point runs in the foreground.
 
 ## Cross-check collection with two sources
 
-Pass `--sources 2` to `learning enqueue` to require two distinct public
+Pass `--sources 2` to `learning enqueue` to target two distinct public
 sources with verified excerpts. The target stays with the run. The worker
 considers up to three registrable domains in the returned search results.
 It rejects shared domains, shared declared canonical origins, identical
@@ -123,12 +125,12 @@ checks. Establishing factual agreement and publisher relationships still
 requires further review.
 
 Two-source runs checkpoint each attempted fetch. A completed run commits
-both excerpts in the same transaction. By default, an incomplete run
-reports its coverage in status. To keep a draft at 50% coverage, set
-`allow_partial = true` under `[learning]` and restart q-agent. If candidates or
-the fetch budget run out after one source yielded a verified matching
-excerpt, the worker saves an **unverified single-source draft** in the
-run's partition. Search hits alone cannot produce a note. Status reports
+both excerpts in the same transaction when both are available. If candidates
+or the fetch budget run out after one source yielded a verified matching
+excerpt, the worker saves an **unverified single-source draft** at 50%
+coverage in the run's partition. Set `allow_partial = false` under
+`[learning]` and restart q-agent to require the configured source target.
+Search hits alone cannot produce a note. Status reports
 `draft: true` and `partial_source_recorded`, and chat recall and Markdown
 show the verification label. Other candidate URLs are retained in the
 draft's JSON as research leads. Claim drafting still applies its usual
@@ -507,8 +509,8 @@ raw chat and topic IDs.
 
 Discovery is attempted at most once per idle window. The worker searches
 for two verified sources for one eligible query and stores a cited note
-when it succeeds. With `allow_partial = true`, it can also save a one-source
-draft. Previously queued automatic queries with the same
+when it succeeds. If it finds a single matching excerpt, it can save an
+unverified draft. Previously queued automatic queries with the same
 normalized text are skipped within each partition. Use
 `q-agent learning digest --chat-id ID` for recent results
 or ask in Telegram with chat recall enabled.
