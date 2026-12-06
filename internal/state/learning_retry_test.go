@@ -139,7 +139,7 @@ func TestLearningConcurrentResearchCommitRecovery(t *testing.T) {
 	gate := make(chan struct{})
 	arrived := make(chan string, 2)
 	guard := c.repo.guard
-	c.repo.guard = func(ctx context.Context, p learning.Partition, l learning.Lease, op string, write func() error) error {
+	c.repo.guard = func(ctx context.Context, p string, l learning.Lease, op string, write func() error) error {
 		arrived <- l.RunID
 		select {
 		case <-gate:

@@ -30,6 +30,10 @@ func runLearning(ctx context.Context, args []string, input io.Reader, output io.
 
 	flags := flag.NewFlagSet("learning "+args[0], flag.ContinueOnError)
 	path := flags.String("config", config.DefaultPath, "q-agent TOML configuration")
+	var researchChatID int64
+	if slices.Contains([]string{"recall", "note", "digest"}, args[0]) {
+		flags.Int64Var(&researchChatID, "chat-id", 0, "read notes belonging to this authorized Telegram chat")
+	}
 	var digestDays, digestLimit int
 	if args[0] == "digest" {
 		flags.IntVar(&digestDays, "days", 1, "number of 24-hour periods to summarize")
@@ -110,6 +114,13 @@ func runLearning(ctx context.Context, args []string, input io.Reader, output io.
 		return enc.Encode(metrics)
 	}
 	cfg := app.Learning.Policy()
+	researchPartition := learning.Partition{Public: true}
+	if researchChatID != 0 {
+		if _, err := authorizedLearningPartition(app, cfg, frontierOptions{chatID: researchChatID}, false); err != nil {
+			return err
+		}
+		researchPartition = state.ChatResearchPartition(cfg, "telegram", researchChatID)
+	}
 	if args[0] == "delete" {
 		// Erasure remains available after opting out of learning.
 		partition, err := authorizedLearningPartition(app, cfg, frontier, true)
@@ -136,7 +147,7 @@ func runLearning(ctx context.Context, args []string, input io.Reader, output io.
 	}
 
 	if args[0] == "digest" {
-		return writeLearningDigest(ctx, app, cfg, output, time.Now().UTC(), digestDays, digestLimit)
+		return writeLearningDigest(ctx, app, cfg, researchPartition, output, time.Now().UTC(), digestDays, digestLimit)
 	}
 	if args[0] == "export" {
 		partition, err := authorizedLearningPartition(app, cfg, frontier, false)
@@ -280,16 +291,16 @@ func runLearning(ctx context.Context, args []string, input io.Reader, output io.
 	}
 
 	if args[0] == "recall" {
-		results, err := state.NewLearningRepository(app.StateDir, nil).RecallPublic(
-			ctx, cfg, string(data), allow, 5)
+		results, err := state.NewLearningRepository(app.StateDir, nil).RecallLearning(
+			ctx, cfg, researchPartition, string(data), allow, 5)
 		if err != nil {
 			return err
 		}
 		return enc.Encode(results)
 	}
 	if args[0] == "note" {
-		note, err := state.NewLearningRepository(app.StateDir, nil).ReadPublicNote(
-			ctx, cfg, strings.TrimSpace(string(data)), allow)
+		note, err := state.NewLearningRepository(app.StateDir, nil).ReadLearningNote(
+			ctx, cfg, researchPartition, strings.TrimSpace(string(data)), allow)
 		if err != nil {
 			return err
 		}

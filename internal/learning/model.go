@@ -128,6 +128,7 @@ type Checkpoint struct {
 	ResearchAttempt    int      `json:"research_attempt,omitempty"`
 	// ResearchRequests is the reserved request count at the last saved HTTP outcome.
 	ResearchRequests      int64               `json:"research_requests,omitempty"`
+	ResearchDraft         bool                `json:"research_draft,omitempty"`
 	ResearchReferences    []ResearchReference `json:"research_references,omitempty"`
 	ResearchURI           string              `json:"research_uri,omitempty"`
 	ResearchSource        *Source             `json:"research_source,omitempty"`
@@ -274,16 +275,19 @@ func (c Claim) Validate() error {
 
 type Note struct {
 	Record
-	ID          string     `json:"note_id"`
-	Title       string     `json:"title"`
-	TopicIDs    []string   `json:"topic_ids"`
-	Summary     string     `json:"summary"`
-	BodyRef     string     `json:"body_ref"`
-	ClaimIDs    []string   `json:"claim_ids"`
-	SourceIDs   []string   `json:"source_ids"`
-	EvidenceIDs []string   `json:"evidence_ids,omitempty"`
-	Revision    uint64     `json:"revision"`
-	ArchivedAt  *time.Time `json:"archived_at,omitempty"`
+	Draft         bool       `json:"draft,omitempty"`
+	CoverageScore float64    `json:"coverage_score,omitempty"`
+	CandidateURIs []string   `json:"candidate_uris,omitempty"`
+	ID            string     `json:"note_id"`
+	Title         string     `json:"title"`
+	TopicIDs      []string   `json:"topic_ids"`
+	Summary       string     `json:"summary"`
+	BodyRef       string     `json:"body_ref"`
+	ClaimIDs      []string   `json:"claim_ids"`
+	SourceIDs     []string   `json:"source_ids"`
+	EvidenceIDs   []string   `json:"evidence_ids,omitempty"`
+	Revision      uint64     `json:"revision"`
+	ArchivedAt    *time.Time `json:"archived_at,omitempty"`
 }
 
 type Relation struct {

@@ -43,7 +43,7 @@ func (t *learningTools) SystemPrompt() string {
 	if !t.runtime.learningRecallAllowed(t.owner) {
 		return system
 	}
-	return system + "\nUse learning_recall to inspect authorized public research notes from previous or overnight learning runs whenever the user asks what you learned, researched, or read previously, last run, or last night, or asks about prior research on a topic. Call learning_recall with empty arguments ({}) for the most recent notes, days for a recent window (1-30), or query for keyword/site:/after:/before: search. " + priorResearchInstruction
+	return system + "\nUse learning_recall to inspect authorized research notes available to this chat from previous or overnight learning runs whenever the user asks what you learned, researched, or read previously, last run, or last night, or asks about prior research on a topic. Call learning_recall with empty arguments ({}) for the most recent notes, days for a recent window (1-30), or query for keyword/site:/after:/before: search. " + priorResearchInstruction
 }
 
 func (t *learningTools) Schemas() []llm.Tool {
@@ -59,7 +59,7 @@ func (t *learningTools) Schemas() []llm.Tool {
 	}
 	return append(schemas, llm.Tool{
 		Name:        learningRecallName,
-		Description: "Recall authorized public learning notes from previous or overnight research runs, with source URLs, dates, verified excerpts, and claim statuses. Call with {} for the most recent notes, days (1-30) for notes saved in the last N 24-hour periods, or query for keyword and site:/after:/before: search.",
+		Description: "Recall authorized learning notes available to this chat from previous or overnight research runs, with source URLs, dates, verified excerpts, and claim statuses. Call with {} for the most recent notes, days (1-30) for notes saved in the last N 24-hour periods, or query for keyword and site:/after:/before: search.",
 		Parameters: object(map[string]any{
 			"query": map[string]any{"type": "string", "description": "Optional keyword query or site:/after:YYYY-MM-DD/before:YYYY-MM-DD filter (cannot be combined with days)."},
 			"days":  map[string]any{"type": "integer", "minimum": 1, "maximum": 30, "description": "Optional number of 24-hour periods to summarize, e.g. 1 for last night / last 24 hours (cannot be combined with query)."},
@@ -111,6 +111,7 @@ func (t *learningTools) Execute(ctx context.Context, call llm.ToolCall) (string,
 	allow := t.runtime.learningAllowFunc()
 	repo := state.NewLearningRepository(t.runtime.Config.StateDir, nil)
 	now := time.Now().UTC()
+	partition := state.ChatResearchPartition(cfg, t.owner.Platform, t.owner.ChatID)
 	var (
 		hits []state.LearningRecall
 		err  error
@@ -118,11 +119,11 @@ func (t *learningTools) Execute(ctx context.Context, call llm.ToolCall) (string,
 	switch {
 	case args.Days > 0:
 		from := now.Add(-time.Duration(args.Days) * 24 * time.Hour)
-		hits, err = repo.RecentPublicLearning(ctx, cfg, from, now, allow, args.Limit)
+		hits, err = repo.RecentLearning(ctx, cfg, partition, from, now, allow, args.Limit)
 	case query != "":
-		hits, err = repo.RecallPublic(ctx, cfg, query, allow, args.Limit)
+		hits, err = repo.RecallLearning(ctx, cfg, partition, query, allow, args.Limit)
 	default:
-		hits, err = repo.LatestPublicLearning(ctx, cfg, allow, args.Limit)
+		hits, err = repo.LatestLearning(ctx, cfg, partition, allow, args.Limit)
 	}
 	if err != nil {
 		return "", err

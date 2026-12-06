@@ -14,7 +14,7 @@ import (
 )
 
 func (r *Runtime) discoverLearningTopics(ctx context.Context, now time.Time, chats []state.ChatRecordWithKey,
-	allow func(string) bool) ([]string, error) {
+	allow func(string) bool) (learning.Partition, []string, error) {
 	repo := state.NewLearningRepository(r.Config.StateDir, nil)
 	permissions := r.Learning.Permissions
 	from := now.Add(-state.ConversationFrontierLookback)
@@ -23,16 +23,12 @@ func (r *Runtime) discoverLearningTopics(ctx context.Context, now time.Time, cha
 	})
 	for _, chat := range chats {
 		route := chat.WorkspaceRoute()
-		if !r.allowed(route) {
+		if !r.learningDiscoveryAllowed(route) {
 			continue
 		}
 		visibility := learning.PrivateChat
 		if route.ChatID < 0 {
 			visibility = learning.GroupChat
-		}
-		if (visibility == learning.PrivateChat && !permissions.IncludePrivateChats) ||
-			(visibility == learning.GroupChat && !permissions.IncludeGroupChats) {
-			continue
 		}
 		topics := chat.Record.Topics
 		if len(topics) == 0 {
@@ -41,7 +37,7 @@ func (r *Runtime) discoverLearningTopics(ctx context.Context, now time.Time, cha
 		var latest []learning.ConversationTurn
 		for _, topic := range topics {
 			if err := ctx.Err(); err != nil {
-				return nil, err
+				return learning.Partition{}, nil, err
 			}
 			if permissions.ExcludesTopic(route.ChatID, topic) {
 				continue
@@ -56,17 +52,24 @@ func (r *Runtime) discoverLearningTopics(ctx context.Context, now time.Time, cha
 				continue
 			}
 			if err != nil {
-				return nil, err
+				return learning.Partition{}, nil, err
 			}
 			if len(turns) != 0 && (len(latest) == 0 || turns[len(turns)-1].At.After(latest[len(latest)-1].At)) {
 				latest = turns
 			}
 		}
 		if len(latest) != 0 {
-			return r.extractLearningTopics(ctx, route, topicDiscoveryExchanges(latest))
+			queries, err := r.extractLearningTopics(ctx, route, topicDiscoveryExchanges(latest))
+			return state.ChatResearchPartition(r.Learning, route.Platform, route.ChatID), queries, err
 		}
 	}
-	return nil, nil
+	return learning.Partition{}, nil, nil
+}
+
+func (r *Runtime) learningDiscoveryAllowed(route platform.Message) bool {
+	permissions := r.Learning.Permissions
+	return r.allowed(route) && ((route.ChatID > 0 && permissions.IncludePrivateChats) ||
+		(route.ChatID < 0 && permissions.IncludeGroupChats))
 }
 
 func (r *Runtime) extractLearningTopics(ctx context.Context, route platform.Message, exchanges []string) ([]string, error) {

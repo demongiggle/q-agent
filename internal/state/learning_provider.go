@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"q-agent/internal/learning"
@@ -147,6 +148,10 @@ func (c *LearningCoordinator) admitProvider(ctx context.Context, lease learning.
 		record.Run.UpdatedAt = now
 	}
 	if !runFits || !planFits || !questionRunFits || !quotaFits {
+		if cp.NextIntent == "fetch_multiple" && canKeepResearchDraft(cfg, plan, &cp, slices.Contains(plan.Steps, "draft_claim")) {
+			// The worker can validate the saved excerpt without another reservation.
+			return nil, ErrLearningBudget
+		}
 		record.Run.State = learning.RunBudgetExhausted
 		record.Run.StopReason = "provider_budget"
 		record.Run.EndedAt = &record.Run.UpdatedAt

@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -21,6 +22,7 @@ type learningNight struct {
 	DeferredWindow  string `json:"deferred_window,omitempty"`
 	DiscoveryWindow string `json:"discovery_window,omitempty"`
 	Automatic       bool   `json:"automatic,omitempty"`
+	StagedPartition string `json:"staged_partition,omitempty"`
 	StagedQuery     string `json:"staged_query,omitempty"`
 	Pending         string `json:"pending_run_id,omitempty"`
 	Active          string `json:"active_run_id,omitempty"`
@@ -45,8 +47,9 @@ func loadLearningNight(path string) (learningNight, error) {
 		(night.Pending != "" && !auditID.MatchString(night.Pending)) ||
 		(night.Active != "" && !auditID.MatchString(night.Active)) ||
 		(night.Automatic && night.Active == "") ||
+		(night.StagedPartition != "" && (night.StagedQuery == "" || !learningScopeKey.MatchString(night.StagedPartition))) ||
 		(night.StagedQuery != "" && (!night.Automatic || len(night.StagedQuery) > 512 ||
-			night.Active != automaticResearchID("run", night.StagedQuery))) {
+			night.Active != automaticResearchID("run", night.stagedKey(), night.StagedQuery))) {
 		return learningNight{}, fmt.Errorf("invalid overnight learning queue")
 	}
 	for _, date := range []string{night.Window, night.FreshnessWindow, night.DeferredWindow, night.DiscoveryWindow} {
@@ -106,7 +109,7 @@ func (c *LearningCoordinator) RemoveScheduledResearch(id string) error {
 	case night.Pending:
 		night.Pending = ""
 	case night.Active:
-		night.Active, night.Automatic, night.StagedQuery = "", false, ""
+		night.clearActive()
 	default:
 		return nil
 	}
@@ -121,11 +124,28 @@ func (c *LearningCoordinator) RunScheduledResearch(ctx context.Context, cfg lear
 	return c.RunScheduledResearchWithDiscovery(ctx, cfg, window, allow, search, fetch, reader, nil)
 }
 
+func (night learningNight) stagedKey() string {
+	if night.StagedPartition == "" {
+		return "public"
+	}
+	return night.StagedPartition
+}
+
+func (night *learningNight) clearActive() {
+	night.Active, night.Automatic, night.StagedQuery, night.StagedPartition = "", false, "", ""
+}
+
+// NightTopicDiscovery identifies which chats can supply or resume automatic research.
+type NightTopicDiscovery struct {
+	Eligible []learning.Partition
+	Queries  func(context.Context) (learning.Partition, []string, error)
+}
+
 // RunScheduledResearchWithDiscovery considers local topic discovery after any
 // active or manually approved run. A nil discovery function disables it.
 func (c *LearningCoordinator) RunScheduledResearchWithDiscovery(ctx context.Context, cfg learning.Config, window string, allow func(string) bool,
 	search learning.SearchProvider, fetch learning.DocumentFetcher, reader learning.DocumentReader,
-	discover func(context.Context) ([]string, error)) error {
+	discover *NightTopicDiscovery) error {
 	if !cfg.Enabled || !cfg.Schedule.Enabled || window == "" {
 		return nil
 	}
@@ -137,6 +157,18 @@ func (c *LearningCoordinator) RunScheduledResearchWithDiscovery(ctx context.Cont
 	if night.Window > window || night.DeferredWindow >= window || (night.Active == "" && night.Window == window) {
 		return nil
 	}
+	autoAllowed := func(key string) bool {
+		if discover == nil || search == nil {
+			return false
+		}
+		if cfg.Isolation == learning.IsolationGlobal {
+			return key == "public"
+		}
+		return key != "public" && slices.ContainsFunc(discover.Eligible, func(p learning.Partition) bool {
+			candidate, err := learningPartitionKey(p)
+			return err == nil && candidate == key
+		})
+	}
 	id := night.Active
 	if id == "" {
 		id = night.Pending
@@ -146,15 +178,21 @@ func (c *LearningCoordinator) RunScheduledResearchWithDiscovery(ctx context.Cont
 		if err := Atomic(path, night); err != nil {
 			return err
 		}
-		queries, err := discover(ctx)
+		partition, queries, err := discover.Queries(ctx)
 		if err != nil {
 			return err
 		}
-		id, night.StagedQuery, err = c.selectDiscoveredResearch(ctx, cfg, queries, allow)
-		if err != nil {
-			return err
+		key, keyErr := learningPartitionKey(partition)
+		if keyErr == nil && autoAllowed(key) {
+			id, night.StagedQuery, err = c.selectDiscoveredResearch(ctx, cfg, key, queries, allow)
+			if err != nil {
+				return err
+			}
 		}
 		if id != "" {
+			if key != "public" {
+				night.StagedPartition = key
+			}
 			night.Active, night.Window, night.Automatic = id, window, true
 			if err := Atomic(path, night); err != nil {
 				return err
@@ -174,28 +212,30 @@ func (c *LearningCoordinator) RunScheduledResearchWithDiscovery(ctx context.Cont
 		}
 		return c.revalidateLearningSource(ctx, cfg, allow, fetch)
 	}
-	autoAllowed := discover != nil && search != nil &&
-		(night.StagedQuery == "" || validDiscoveredQuery(cfg, night.StagedQuery, allow))
-	if night.StagedQuery != "" && autoAllowed {
+	if night.StagedQuery != "" && autoAllowed(night.stagedKey()) && validDiscoveredQuery(cfg, night.StagedQuery, allow) {
 		// The query and its admission are durable before creating the run.
 		// Retrying after either write reuses the same IDs.
 		query := night.StagedQuery
-		if err := c.create(ctx, learning.Partition{Public: true}, id, automaticResearchID("plan", query), query, 2); err != nil {
+		key := night.stagedKey()
+		c.mu.Lock()
+		err := c.createLocked(ctx, key, id, automaticResearchID("plan", key, query), query, 2)
+		c.mu.Unlock()
+		if err != nil {
 			return err
 		}
-		night.StagedQuery = ""
+		night.StagedQuery, night.StagedPartition = "", ""
 		if err := Atomic(path, night); err != nil {
 			return err
 		}
 	}
 	run, err := c.readAuthorizedResearch(ctx, cfg, id, allow)
 	var policyAuditErr error
-	if errors.Is(err, learning.ErrDenied) || (err == nil && (search == nil || (night.Automatic && !autoAllowed))) {
+	if errors.Is(err, learning.ErrDenied) || (err == nil && (search == nil || (night.Automatic && (night.StagedQuery != "" || !autoAllowed(run.PartitionKey))))) {
 		record, loadErr := c.load(id)
 		if loadErr != nil && !errors.Is(loadErr, os.ErrNotExist) {
 			return loadErr
 		}
-		if loadErr == nil && record.PartitionKey == "public" && !terminalLearningRun(record.Run.State) {
+		if loadErr == nil && !terminalLearningRun(record.Run.State) {
 			if err := c.cancelResearch(ctx, id, "policy_changed"); err != nil && !errors.Is(err, ErrLearningCommitted) {
 				return err
 			}
@@ -211,7 +251,7 @@ func (c *LearningCoordinator) RunScheduledResearchWithDiscovery(ctx context.Cont
 	}
 	if errors.Is(err, learning.ErrDenied) || errors.Is(err, os.ErrNotExist) {
 		if night.Active != "" {
-			night.Active, night.Automatic, night.StagedQuery = "", false, ""
+			night.clearActive()
 		} else {
 			night.Pending = ""
 		}
@@ -246,7 +286,7 @@ func (c *LearningCoordinator) RunScheduledResearchWithDiscovery(ctx context.Cont
 	cleanup := context.WithoutCancel(ctx)
 	_, auditErr := c.ExportResearchAudit(cleanup, cfg, id, allow)
 	if terminalLearningRun(result.State) {
-		night.Active, night.Automatic = "", false
+		night.clearActive()
 		return errors.Join(workErr, auditErr, Atomic(path, night))
 	}
 	if ctx.Err() != nil {
@@ -263,15 +303,18 @@ func validDiscoveredQuery(cfg learning.Config, query string, allow func(string) 
 		strings.ContainsFunc(query, unicode.IsLetter)
 }
 
-func automaticResearchID(kind, query string) string {
+func automaticResearchID(kind, partition, query string) string {
 	key := strings.ToLower(strings.Join(strings.Fields(strings.TrimRight(query, "?？.。")), " "))
-	return frontierResearchID(kind, "automatic", key)
+	if partition == "public" {
+		// Preserve deduplication for existing global runs.
+		return frontierResearchID(kind, "automatic", key)
+	}
+	return frontierResearchID(kind, "automatic:"+partition, key)
 }
 
-// selectDiscoveredResearch skips previously admitted public queries without
-// persisting the originating chat or the rest of the model's suggestions.
+// selectDiscoveredResearch deduplicates within the destination partition.
 func (c *LearningCoordinator) selectDiscoveredResearch(ctx context.Context, cfg learning.Config,
-	queries []string, allow func(string) bool) (id, query string, err error) {
+	key string, queries []string, allow func(string) bool) (id, query string, err error) {
 	if err := ctx.Err(); err != nil {
 		return "", "", err
 	}
@@ -280,7 +323,7 @@ func (c *LearningCoordinator) selectDiscoveredResearch(ctx context.Context, cfg 
 		if !validDiscoveredQuery(cfg, query, allow) {
 			continue
 		}
-		id := automaticResearchID("run", query)
+		id := automaticResearchID("run", key, query)
 		if _, err := c.load(id); errors.Is(err, os.ErrNotExist) {
 			return id, query, nil
 		} else if err != nil {

@@ -20,17 +20,23 @@ func TestLearningTwoSourceWorker(t *testing.T) {
 		want             learning.RunState
 		wantFetch        int
 		thirdIndependent bool
+		allowPartial     bool
+		wantDraft        bool
+		noEvidence       bool
 	}{
-		{"syndication then distinct source", 8, learning.RunCompleted, 3, true},
-		{"syndication and duplicate text", 8, learning.RunUnresolved, 3, false},
-		{"exhausted after first source", 3, learning.RunBudgetExhausted, 1, false},
+		{"syndication then distinct source", 8, learning.RunCompleted, 3, true, true, false, false},
+		{"syndication and duplicate text", 8, learning.RunUnresolved, 3, false, false, false, false},
+		{"exhausted after first source", 3, learning.RunBudgetExhausted, 1, false, false, false, false},
+		{"keep draft after candidate exhaustion", 8, learning.RunCompleted, 3, false, true, true, false},
+		{"keep draft when no fetch budget remains", 3, learning.RunCompleted, 1, false, true, true, false},
+		{"never save search hits alone", 8, learning.RunUnresolved, 3, false, true, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
 			dir := t.TempDir()
 			c := NewLearningCoordinator(dir)
 			cfg := learning.DefaultConfig()
-			cfg.Enabled, cfg.PerQuestion.Requests = true, tc.requests
+			cfg.Enabled, cfg.PerQuestion.Requests, cfg.AllowPartial = true, tc.requests, tc.allowPartial
 			cfg.Permissions.AllowDomains = []string{"source-one.org", "source-two.org", "source-three.org"}
 			const first = "https://news.source-one.org/primary"
 			const mirror = "https://source-two.org/reprint"
@@ -54,6 +60,9 @@ func TestLearningTwoSourceWorker(t *testing.T) {
 				} else if uri == third && tc.thirdIndependent {
 					text = "Independent museum records address this public question."
 				}
+				if tc.noEvidence {
+					text = "A book describes apples, pears, and several other fruits."
+				}
 				if uri != first && uri != mirror && uri != third {
 					t.Fatalf("same-site candidate fetched: %s", uri)
 				}
@@ -76,15 +85,36 @@ func TestLearningTwoSourceWorker(t *testing.T) {
 			if err != nil || len(snap.Claims) != 0 {
 				t.Fatalf("knowledge: %+v, %v", snap, err)
 			}
+			if tc.wantDraft {
+				if !result.Draft || result.StopReason != "partial_source_recorded" ||
+					result.CoverageScore != 0.5 || len(result.EvidenceIDs) != 1 || len(snap.Notes) != 1 ||
+					len(snap.Sources) != 1 || !snap.Notes[0].Draft || snap.Notes[0].CoverageScore != 0.5 ||
+					len(snap.Notes[0].CandidateURIs) != 2 {
+					t.Fatalf("draft not committed with exactly one cited source: %+v, %+v", result, snap)
+				}
+				hits, err := c.repo.RecallPublic(ctx, cfg, "Public question", func(string) bool { return true }, 5)
+				if err != nil || len(hits) != 1 || !strings.Contains(hits[0].Markdown(nil, time.Now(), 2048), "Draft / unverified") {
+					t.Fatalf("draft missing its recall label: %+v, %v", hits, err)
+				}
+				replayed, err := NewLearningCoordinator(dir).WorkResearch(ctx, cfg, id, func(string) bool { return true }, search, fetch, localtools.LearningDocumentReader{}, nil)
+				if err != nil || !replayed.Draft || fetches != tc.wantFetch {
+					t.Fatalf("draft replay fetched again or changed status: %+v, %v", replayed, err)
+				}
+				return
+			}
 			if tc.want == learning.RunCompleted {
-				if result.CoverageScore != 1 || len(result.EvidenceIDs) != 2 ||
+				if result.Draft || result.CoverageScore != 1 || len(result.EvidenceIDs) != 2 ||
 					len(snap.Notes) != 1 || len(snap.Sources) != 2 || len(snap.Notes[0].EvidenceIDs) != 2 ||
 					snap.Sources[1].CanonicalURI != third {
 					t.Fatalf("independent excerpts not committed: %+v, %+v", result, snap)
 				}
 				return
 			}
-			if result.CoverageScore != 0.5 || snap.Version != 0 || len(result.EvidenceIDs) != 0 {
+			wantCoverage := 0.5
+			if tc.noEvidence {
+				wantCoverage = 0
+			}
+			if result.CoverageScore != wantCoverage || snap.Version != 0 || len(result.EvidenceIDs) != 0 {
 				t.Fatalf("partial progress not checkpointed or leaked: %+v, %+v", result, snap)
 			}
 

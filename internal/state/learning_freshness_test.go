@@ -39,7 +39,7 @@ func TestLearningFreshnessAndAssociation(t *testing.T) {
 			now := time.Date(2026, 11, 22, 3, 0, 0, 0, time.UTC)
 			then := now.AddDate(0, 0, -8)
 			record := learning.Record{SchemaVersion: learning.SchemaVersion, CreatedAt: then, UpdatedAt: then}
-			repo := NewLearningRepository(dir, func(_ context.Context, _ learning.Partition, _ learning.Lease, _ string, write func() error) error {
+			repo := NewLearningRepository(dir, func(_ context.Context, _ string, _ learning.Lease, _ string, write func() error) error {
 				return write()
 			})
 			allow := func(string) bool { return true }

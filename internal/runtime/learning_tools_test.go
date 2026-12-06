@@ -104,7 +104,7 @@ func hasTool(tools []llm.Tool, name string) bool {
 
 func TestLearningRecallToolLastRunAndLockout(t *testing.T) {
 	r, _, _ := fixture(t)
-	r.Learning = learning.DefaultConfig()
+	r.Learning = globalLearningRecallConfig()
 	r.Learning.Enabled = true
 	r.Learning.Recall = learning.RecallConfig{ChatEnabled: true, AuditEnabled: true}
 	r.Learning.Permissions.AllowDomains = []string{"example.org"}
@@ -179,7 +179,7 @@ func TestLearningRecallToolLastRunAndLockout(t *testing.T) {
 
 func TestLearningRecallToolDaysQueryAndValidation(t *testing.T) {
 	r, _, _ := fixture(t)
-	r.Learning = learning.DefaultConfig()
+	r.Learning = globalLearningRecallConfig()
 	r.Learning.Enabled = true
 	r.Learning.Recall = learning.RecallConfig{ChatEnabled: true}
 	r.Learning.Permissions.AllowDomains = []string{"example.org"}
@@ -249,7 +249,7 @@ func TestLearningRecallToolDaysQueryAndValidation(t *testing.T) {
 
 func TestLearningRecallToolPolicyGating(t *testing.T) {
 	r, _, _ := fixture(t)
-	r.Learning = learning.DefaultConfig()
+	r.Learning = globalLearningRecallConfig()
 	ctx := context.Background()
 
 	// Disabled by default -> not advertised and execution denied.

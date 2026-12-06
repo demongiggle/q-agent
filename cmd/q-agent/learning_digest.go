@@ -14,7 +14,7 @@ import (
 	"q-agent/internal/trust"
 )
 
-func writeLearningDigest(ctx context.Context, app config.Config, cfg learning.Config, output io.Writer,
+func writeLearningDigest(ctx context.Context, app config.Config, cfg learning.Config, partition learning.Partition, output io.Writer,
 	now time.Time, days, limit int) error {
 	if days < 1 || days > 30 || limit < 1 || limit > 10 {
 		return fmt.Errorf("learning digest requires 1–30 days and a limit of 1–10 notes")
@@ -27,7 +27,7 @@ func writeLearningDigest(ctx context.Context, app config.Config, cfg learning.Co
 		return !strings.Contains(text, redaction.Marker) && !policy.ContainsSecret(text) && !trust.Suspicious(text)
 	}
 	from := now.Add(-time.Duration(days) * 24 * time.Hour)
-	notes, err := state.NewLearningRepository(app.StateDir, nil).RecentPublicLearning(ctx, cfg, from, now, allow, limit)
+	notes, err := state.NewLearningRepository(app.StateDir, nil).RecentLearning(ctx, cfg, partition, from, now, allow, limit)
 	if err != nil {
 		return err
 	}

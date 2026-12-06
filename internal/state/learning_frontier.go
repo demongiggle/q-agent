@@ -332,8 +332,17 @@ func (c *LearningCoordinator) QueueFrontier(ctx context.Context, cfg learning.Co
 	if reason == "" || saved.Question.Status != "candidate" || saved.RunID != "" {
 		return FrontierHandoff{}, learning.ErrDenied
 	}
+	destination := key
+	if !partition.Public {
+		scope := partition.Scope
+		var err error
+		destination, err = learningPartitionKey(ChatResearchPartition(cfg, scope.Platform, scope.ChatID))
+		if err != nil {
+			return FrontierHandoff{}, err
+		}
+	}
 	// A process interrupted between the files retries the same run and plan IDs.
-	if err := c.createLocked(ctx, "public", runID, planID, publicQuery, 2); err != nil {
+	if err := c.createLocked(ctx, destination, runID, planID, publicQuery, 2); err != nil {
 		return FrontierHandoff{}, err
 	}
 	saved.RunID = runID

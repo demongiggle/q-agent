@@ -26,7 +26,7 @@ func TestLearningConfigLoadAndPolicy(t *testing.T) {
 	if err := policy.Validate(); err != nil {
 		t.Fatalf("default policy invalid: %v", err)
 	}
-	if policy.Enabled || policy.Schedule.Enabled || policy.Schedule.IdleMinutes != 30 {
+	if policy.Enabled || policy.AllowPartial || policy.Isolation != "chat" || policy.Schedule.Enabled || policy.Schedule.IdleMinutes != 30 {
 		t.Fatalf("unexpected default policy: %+v", policy)
 	}
 
@@ -37,6 +37,8 @@ state_dir = "data"
 [learning]
 enabled = true
 chat_recall = true
+isolation = "global"
+allow_partial = true
 include_private_chats = true
 include_group_chats = true
 allow_domains = ["lite.duckduckgo.com", "example.org"]
@@ -58,7 +60,7 @@ idle_wait = "45m"
 	if err := policy.Validate(); err != nil {
 		t.Fatalf("full policy invalid: %v", err)
 	}
-	if cfg.Learning.AutoResearchModel != "qwen3:4b" || !policy.Enabled || !policy.Recall.ChatEnabled ||
+	if cfg.Learning.AutoResearchModel != "qwen3:4b" || !policy.Enabled || !policy.Recall.ChatEnabled || !policy.AllowPartial || policy.Isolation != "global" ||
 		!policy.Permissions.IncludePrivateChats || !policy.Permissions.IncludeGroupChats ||
 		!reflect.DeepEqual(policy.Permissions.AllowDomains, []string{"lite.duckduckgo.com", "example.org"}) ||
 		!reflect.DeepEqual(policy.Permissions.BlockDomains, []string{"blocked.example.org"}) ||
@@ -83,6 +85,7 @@ func TestLearningConfigValidationErrors(t *testing.T) {
 		{"bad timezone", "[learning]\nenabled = true\ntimezone = 'Not/A_Zone'\n"},
 		{"negative idle_wait", "[learning]\nenabled = true\nidle_wait = '-5m'\n"},
 		{"bad idle_wait", "[learning]\nenabled = true\nidle_wait = 'soon'\n"},
+		{"bad isolation", "[learning]\nisolation = 'topic'\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if err := os.WriteFile(path, []byte("state_dir = 'data'\n"+tc.body), 0600); err != nil {

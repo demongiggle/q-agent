@@ -14,6 +14,8 @@ import (
 // Disabled by default (enabled = false). Internal budgets, selection quotas,
 // and source rules use conservative built-in defaults.
 type Learning struct {
+	AllowPartial        bool     `toml:"allow_partial"`
+	Isolation           string   `toml:"isolation"`
 	Enabled             bool     `toml:"enabled"`
 	ChatRecall          bool     `toml:"chat_recall"`
 	AutoResearchModel   string   `toml:"auto_research_model"` // Deprecated. Accepted when reading older files.
@@ -33,6 +35,8 @@ type Learning struct {
 func (l Learning) Policy() learning.Config {
 	cfg := learning.DefaultConfig()
 	cfg.Enabled = l.Enabled
+	cfg.Isolation = l.Isolation
+	cfg.AllowPartial = l.AllowPartial
 	cfg.Recall.ChatEnabled = l.ChatRecall
 	cfg.Permissions.IncludePrivateChats = l.IncludePrivateChats
 	cfg.Permissions.IncludeGroupChats = l.IncludeGroupChats
@@ -78,6 +82,12 @@ func parseScheduleWindow(s string) (start, end string, err error) {
 func normalizeLearning(c *Config, data []byte) error {
 	// Load applies strict decoding first. Track presence separately so false
 	// and empty strings remain meaningful overrides of the enabled defaults.
+	if c.Learning.Isolation == "" {
+		c.Learning.Isolation = learning.IsolationChat
+	}
+	if c.Learning.Isolation != learning.IsolationChat && c.Learning.Isolation != learning.IsolationGlobal {
+		return fmt.Errorf("learning.isolation must be chat or global")
+	}
 	if c.Learning.Enabled {
 		var settings struct {
 			Learning map[string]any `toml:"learning"`

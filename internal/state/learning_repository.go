@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sync"
 	"time"
 
@@ -27,7 +28,7 @@ var (
 // LearningLeaseGuard keeps the current lease valid through the commit. It
 // calls write once while holding the coordinator's lock, or returns an error
 // without calling it if the run is cancelled, expires, or belongs elsewhere.
-type LearningLeaseGuard func(ctx context.Context, partition learning.Partition, lease learning.Lease, operationID string, write func() error) error
+type LearningLeaseGuard func(ctx context.Context, partitionKey string, lease learning.Lease, operationID string, write func() error) error
 
 // LearningRepository uses the host's single-owner state directory. Use one
 // instance per serving process while holding the learning state directory
@@ -57,6 +58,20 @@ type learningPartition struct {
 	Snapshot  learning.KnowledgeSnapshot `json:"snapshot"`
 	Receipts  map[string]learningReceipt `json:"receipts"`
 	Deletions []privateLearningDeletion  `json:"deletions,omitempty"`
+}
+
+var learningScopeKey = regexp.MustCompile(`^[a-f0-9]{64}$`)
+
+// ChatResearchPartition shares notes across the topics of one chat.
+func ChatResearchPartition(cfg learning.Config, platformName string, chatID int64) learning.Partition {
+	if cfg.Isolation == learning.IsolationGlobal {
+		return learning.Partition{Public: true}
+	}
+	visibility := learning.PrivateChat
+	if chatID < 0 {
+		visibility = learning.GroupChat
+	}
+	return learning.Partition{Scope: &learning.Scope{Platform: platformName, ChatID: chatID, Visibility: visibility}}
 }
 
 func learningPartitionKey(partition learning.Partition) (string, error) {
@@ -118,16 +133,16 @@ func (r *LearningRepository) Snapshot(ctx context.Context, partition learning.Pa
 }
 
 func (r *LearningRepository) Commit(ctx context.Context, partition learning.Partition, expectedVersion uint64, lease learning.Lease, operationID string, next learning.KnowledgeSnapshot) (uint64, error) {
-	return r.commit(ctx, partition, expectedVersion, lease, operationID, next, "", false)
-}
-
-func (r *LearningRepository) commit(ctx context.Context, partition learning.Partition, expectedVersion uint64, lease learning.Lease,
-	operationID string, next learning.KnowledgeSnapshot, claimChange string, conflict bool) (uint64, error) {
-	if err := ctx.Err(); err != nil {
-		return 0, err
-	}
 	key, err := learningPartitionKey(partition)
 	if err != nil {
+		return 0, err
+	}
+	return r.commit(ctx, key, expectedVersion, lease, operationID, next, "", false)
+}
+
+func (r *LearningRepository) commit(ctx context.Context, key string, expectedVersion uint64, lease learning.Lease,
+	operationID string, next learning.KnowledgeSnapshot, claimChange string, conflict bool) (uint64, error) {
+	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
 	if r.guard == nil || !auditID.MatchString(lease.RunID) || lease.Fence == 0 || lease.ExpiresAt.IsZero() {
@@ -149,7 +164,7 @@ func (r *LearningRepository) commit(ctx context.Context, partition learning.Part
 	}
 	receipt := learningReceipt{Version: next.Version, Digest: sha256.Sum256(body), RunID: lease.RunID}
 	var version uint64
-	err = r.guard(ctx, partition, lease, operationID, func() error {
+	err = r.guard(ctx, key, lease, operationID, func() error {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		if err := ctx.Err(); err != nil {

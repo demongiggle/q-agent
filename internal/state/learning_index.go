@@ -58,6 +58,10 @@ type learningRecallView struct {
 // RecallPublic rechecks the current egress/retention policy before ranking
 // notes from the public knowledge partition. The caller owns local auth.
 func (r *LearningRepository) RecallPublic(ctx context.Context, cfg learning.Config, query string, allow func(string) bool, limit int) ([]LearningRecall, error) {
+	return r.RecallLearning(ctx, cfg, learning.Partition{Public: true}, query, allow, limit)
+}
+
+func (r *LearningRepository) RecallLearning(ctx context.Context, cfg learning.Config, partition learning.Partition, query string, allow func(string) bool, limit int) ([]LearningRecall, error) {
 	if !cfg.Enabled || allow == nil || !allow(query) || cfg.Permissions.Excludes(learning.ConversationTurn{Transcript: query}) {
 		return nil, learning.ErrDenied
 	}
@@ -68,7 +72,7 @@ func (r *LearningRepository) RecallPublic(ctx context.Context, cfg learning.Conf
 	if intent.Text == "" && !intent.Recent {
 		return []LearningRecall{}, nil
 	}
-	view, err := r.publicRecallView(ctx, cfg, allow, intent, "")
+	view, err := r.recallView(ctx, cfg, partition, allow, intent, "")
 	if err != nil {
 		return nil, err
 	}
@@ -100,13 +104,18 @@ func (r *LearningRepository) RecallPublic(ctx context.Context, cfg learning.Conf
 // It shares the current policy checks and archive behavior of public recall.
 func (r *LearningRepository) RecentPublicLearning(ctx context.Context, cfg learning.Config, from, until time.Time,
 	allow func(string) bool, limit int) ([]LearningRecall, error) {
+	return r.RecentLearning(ctx, cfg, learning.Partition{Public: true}, from, until, allow, limit)
+}
+
+func (r *LearningRepository) RecentLearning(ctx context.Context, cfg learning.Config, partition learning.Partition, from, until time.Time,
+	allow func(string) bool, limit int) ([]LearningRecall, error) {
 	if !cfg.Enabled || allow == nil {
 		return nil, learning.ErrDenied
 	}
 	if from.IsZero() || !from.Before(until) || limit < 1 || limit > 10 {
 		return nil, learning.ErrRecallQuery
 	}
-	view, err := r.publicRecallView(ctx, cfg, allow, learning.RecallQuery{Recent: true}, "")
+	view, err := r.recallView(ctx, cfg, partition, allow, learning.RecallQuery{Recent: true}, "")
 	if err != nil {
 		return nil, err
 	}
@@ -126,13 +135,17 @@ func (r *LearningRepository) RecentPublicLearning(ctx context.Context, cfg learn
 // LatestPublicLearning returns the most recently updated authorized public notes.
 func (r *LearningRepository) LatestPublicLearning(ctx context.Context, cfg learning.Config,
 	allow func(string) bool, limit int) ([]LearningRecall, error) {
+	return r.LatestLearning(ctx, cfg, learning.Partition{Public: true}, allow, limit)
+}
+
+func (r *LearningRepository) LatestLearning(ctx context.Context, cfg learning.Config, partition learning.Partition, allow func(string) bool, limit int) ([]LearningRecall, error) {
 	if !cfg.Enabled || allow == nil {
 		return nil, learning.ErrDenied
 	}
 	if limit < 1 || limit > 10 {
 		return nil, learning.ErrRecallQuery
 	}
-	view, err := r.publicRecallView(ctx, cfg, allow, learning.RecallQuery{Recent: true}, "")
+	view, err := r.recallView(ctx, cfg, partition, allow, learning.RecallQuery{Recent: true}, "")
 	if err != nil {
 		return nil, err
 	}
@@ -150,11 +163,15 @@ func (r *LearningRepository) LatestPublicLearning(ctx context.Context, cfg learn
 // ReadPublicNote resolves a note ID or body reference with the same policy
 // and citation checks as recall.
 func (r *LearningRepository) ReadPublicNote(ctx context.Context, cfg learning.Config, ref string, allow func(string) bool) (LearningRecall, error) {
+	return r.ReadLearningNote(ctx, cfg, learning.Partition{Public: true}, ref, allow)
+}
+
+func (r *LearningRepository) ReadLearningNote(ctx context.Context, cfg learning.Config, partition learning.Partition, ref string, allow func(string) bool) (LearningRecall, error) {
 	id := strings.TrimPrefix(ref, "note:")
 	if !cfg.Enabled || allow == nil || !auditID.MatchString(id) {
 		return LearningRecall{}, learning.ErrDenied
 	}
-	view, err := r.publicRecallView(ctx, cfg, allow, learning.RecallQuery{}, id)
+	view, err := r.recallView(ctx, cfg, partition, allow, learning.RecallQuery{}, id)
 	if err != nil {
 		return LearningRecall{}, err
 	}
@@ -164,9 +181,9 @@ func (r *LearningRepository) ReadPublicNote(ctx context.Context, cfg learning.Co
 	return view.note(id), nil
 }
 
-func (r *LearningRepository) publicRecallView(ctx context.Context, cfg learning.Config, allow func(string) bool, intent learning.RecallQuery,
+func (r *LearningRepository) recallView(ctx context.Context, cfg learning.Config, partition learning.Partition, allow func(string) bool, intent learning.RecallQuery,
 	onlyID string) (learningRecallView, error) {
-	snapshot, err := r.Snapshot(ctx, learning.Partition{Public: true})
+	snapshot, err := r.Snapshot(ctx, partition)
 	if err != nil {
 		return learningRecallView{}, err
 	}
@@ -228,6 +245,11 @@ func publicRecallView(snapshot learning.KnowledgeSnapshot, cfg learning.Config, 
 		}
 		if !valid || !matches {
 			continue
+		}
+		if len(note.CandidateURIs) != 0 {
+			note.CandidateURIs = slices.DeleteFunc(slices.Clone(note.CandidateURIs), func(uri string) bool {
+				return !cfg.Permissions.ResearchURI(uri) || !allowed(uri)
+			})
 		}
 		noteClaims := note.ClaimIDs
 		note.ClaimIDs = nil

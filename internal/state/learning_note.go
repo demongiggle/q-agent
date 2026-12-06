@@ -17,6 +17,9 @@ func (hit LearningRecall) Markdown(policy *learning.ResearchSourcePolicy, now ti
 	}
 	var text strings.Builder
 	fmt.Fprintf(&text, "## Research question: %s\n\nSummary: %s\n\n", hit.Note.Title, hit.Note.Summary)
+	if hit.Note.Draft {
+		fmt.Fprintf(&text, "Status: Draft / unverified (source coverage %.0f%%).\n\n", 100*hit.Note.CoverageScore)
+	}
 	for i, source := range hit.Sources {
 		fmt.Fprintf(&text, "- Source %d: %s (read %s", i+1, source.CanonicalURI, source.FetchedAt.UTC().Format(time.DateOnly))
 		if source.PublishedAt != nil {
