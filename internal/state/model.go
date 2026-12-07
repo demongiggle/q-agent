@@ -7,10 +7,13 @@ import "path/filepath"
 // ProviderPinned distinguishes an explicit provider from legacy model-only
 // selections, which continue following the global provider. MaxSteps zero
 // inherits the global limit. A nil Thinking inherits configured defaults; a
-// pointer to "" requests the provider default.
+// pointer to "" requests the provider default. Empty TaskTimeout and
+// ShellTimeout inherit limits.task_timeout and limits.shell_timeout.
 type ChatModel struct {
 	// Zero inherits the global per-task model-step limit.
 	MaxSteps       int     `json:"max_steps,omitempty"`
+	TaskTimeout    string  `json:"task_timeout,omitempty"`
+	ShellTimeout   string  `json:"shell_timeout,omitempty"`
 	ProviderPinned bool    `json:"provider_pinned,omitempty"`
 	Thinking       *string `json:"thinking,omitempty"`
 	Revision       string  `json:"revision,omitempty"`

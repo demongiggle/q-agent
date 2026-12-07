@@ -42,13 +42,23 @@ func (r *Runtime) chatSettings(m platform.Message, fields []string) error {
 			}
 			return r.reply(m, fmt.Sprintf("Maximum model steps: %d\nUse /max_steps <positive integer> or /max_steps default. Applies to this entire chat (all topics), including scheduled tasks. Timeout limits still apply.", selected.MaxSteps))
 		}
+		if fields[0] == "/task_timeout" || fields[0] == "/shell_timeout" {
+			selected, err := r.chatModel(m)
+			if err != nil {
+				return err
+			}
+			if fields[0] == "/task_timeout" {
+				return r.reply(m, fmt.Sprintf("Task timeout: %s\nUse /task_timeout <positive duration> (for example 10m) or /task_timeout default. Applies to this entire chat (all topics), including scheduled tasks.", selected.TaskTimeout))
+			}
+			return r.reply(m, fmt.Sprintf("Shell timeout: %s\nUse /shell_timeout <positive duration> (for example 30s) or /shell_timeout default. Applies to every shell call in this entire chat (all topics). Each approved extension adds another window; the task timeout still caps the run.", selected.ShellTimeout))
+		}
 		if fields[0] == "/think" {
 			return r.reply(m, r.thinkLevelsLocked(m))
 		}
 		return r.reply(m, r.statusLocked(m))
 	}
 	if len(fields) != 2 {
-		return r.reply(m, "Use /provider <name|default>, /model <id|default>, /think <level|auto|default>, /max_steps <number|default>, or /settings reset.")
+		return r.reply(m, "Use /provider <name|default>, /model <id|default>, /think <level|auto|default>, /max_steps <number|default>, /task_timeout <duration|default>, /shell_timeout <duration|default>, or /settings reset.")
 	}
 	if _, busy := r.active[m.WorkspaceKey()]; busy || r.hasQueuedForLocked(m.WorkspaceKey()) {
 		return r.reply(m, "Chat is busy. Finish or cancel the active task first.")
@@ -74,6 +84,26 @@ func (r *Runtime) chatSettings(m platform.Message, fields []string) error {
 				return r.reply(m, "Use /max_steps <positive integer> or /max_steps default.")
 			}
 			raw.MaxSteps = n
+		}
+	case "/task_timeout", "/shell_timeout":
+		if value == "default" {
+			if fields[0] == "/task_timeout" {
+				raw.TaskTimeout = ""
+			} else {
+				raw.ShellTimeout = ""
+			}
+			break
+		}
+		if !positiveDuration(value) {
+			if fields[0] == "/task_timeout" {
+				return r.reply(m, "Use /task_timeout <positive duration> (for example 10m) or /task_timeout default.")
+			}
+			return r.reply(m, "Use /shell_timeout <positive duration> (for example 30s) or /shell_timeout default.")
+		}
+		if fields[0] == "/task_timeout" {
+			raw.TaskTimeout = value
+		} else {
+			raw.ShellTimeout = value
 		}
 	case "/provider":
 		name := value

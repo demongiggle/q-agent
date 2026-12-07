@@ -150,7 +150,7 @@ func Normalize(update Update, bot User) (platform.Message, bool) {
 			addressed = true
 		}
 		switch command {
-		case "/provider", "/model", "/think", "/max_steps", "/settings", "/companion":
+		case "/provider", "/model", "/think", "/max_steps", "/task_timeout", "/shell_timeout", "/settings", "/companion":
 			if !addressed {
 				return platform.Message{}, false
 			}

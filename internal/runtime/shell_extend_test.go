@@ -21,7 +21,7 @@ func TestParseShellDecision(t *testing.T) {
 
 func TestShellPromptScheduledNeverAsks(t *testing.T) {
 	r, _, _ := fixture(t)
-	if r.requestShellExtend(context.Background(), input(1, -10, 0, 1, "go"), "run", "sh", []string{"a"}) {
+	if r.requestShellExtend(context.Background(), input(1, -10, 0, 1, "go"), "run", r.Config.ShellDuration(), "sh", []string{"a"}) {
 		t.Fatal("scheduled run must not prompt")
 	}
 }
@@ -35,7 +35,7 @@ func TestShellPromptExtendAndKillViaHandle(t *testing.T) {
 		owner := input(11, -10, 7, 1, "go")
 		done := make(chan bool, 1)
 		go func() {
-			done <- r.requestShellExtend(context.Background(), owner, "", "sleep 30", []string{"l1", "l2", "l3"})
+			done <- r.requestShellExtend(context.Background(), owner, "", 7*time.Second, "sleep 30", []string{"l1", "l2", "l3"})
 		}()
 		deadline := time.Now().Add(3 * time.Second)
 		for {
@@ -48,7 +48,7 @@ func TestShellPromptExtendAndKillViaHandle(t *testing.T) {
 			time.Sleep(10 * time.Millisecond)
 		}
 		reply, ok := r.Store.Pending()
-		if !ok || !strings.Contains(strings.Join(reply.Parts, "\n"), "l3") || !strings.Contains(strings.Join(reply.Parts, "\n"), "extend") {
+		if !ok || !strings.Contains(strings.Join(reply.Parts, "\n"), "l3") || !strings.Contains(strings.Join(reply.Parts, "\n"), "extend") || !strings.Contains(strings.Join(reply.Parts, "\n"), "7s") {
 			t.Fatalf("prompt missing last lines: %+v", reply)
 		}
 		if err := r.Store.Delivered(reply.ID); err != nil {
@@ -81,7 +81,7 @@ func TestShellPromptTimeoutDefaultsKill(t *testing.T) {
 	r.Config.Limits.ShellPromptTimeout = "60ms"
 	owner := input(21, -10, 7, 1, "go")
 	start := time.Now()
-	if r.requestShellExtend(context.Background(), owner, "", "sleep 30", []string{"x"}) {
+	if r.requestShellExtend(context.Background(), owner, "", 7*time.Second, "sleep 30", []string{"x"}) {
 		t.Fatal("expired prompt must kill")
 	}
 	if time.Since(start) > 3*time.Second {
@@ -93,7 +93,9 @@ func TestShellPromptBlocksSteerUntilResolved(t *testing.T) {
 	r, _, _ := fixture(t)
 	owner := input(31, -10, 7, 1, "go")
 	done := make(chan bool, 1)
-	go func() { done <- r.requestShellExtend(context.Background(), owner, "", "sleep 30", []string{"o"}) }()
+	go func() {
+		done <- r.requestShellExtend(context.Background(), owner, "", 7*time.Second, "sleep 30", []string{"o"})
+	}()
 	deadline := time.Now().Add(3 * time.Second)
 	for {
 		r.mu.Lock()

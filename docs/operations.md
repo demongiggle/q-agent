@@ -133,11 +133,11 @@ q-agent models show --all --json
 `set-default` edits only `[provider]`; `add` creates an extra without replacing
 the default. `models set` remains as a deprecated alias for `set-default`.
 
-Per-chat overrides (`/provider`, `/model`, `/think`, `/max_steps`) change
-only the current private chat or group, survive restarts and `/new`, and
-apply to scheduled tasks. Switching provider or model starts fresh topic
-history on the next task; thinking-only changes keep history.
-Changes are rejected while that chat has an active task.
+Per-chat overrides (`/provider`, `/model`, `/think`, `/max_steps`,
+`/task_timeout`, `/shell_timeout`) change only the current private chat or
+group, survive restarts and `/new`, and apply to scheduled tasks. Switching
+provider or model starts fresh topic history on the next task; thinking-only
+changes keep history. Changes are rejected while that chat has an active task.
 
 Thinking semantics (`thinking` in config, `/think` in chat):
 `auto` (empty string) omits the effort field and lets the backend decide; it
@@ -254,13 +254,19 @@ address the bot (`/status@your_bot`, `/status @your_bot`, or reply with
 | `/provider`, `/provider <name\|default>` | Button picker for this chat's provider, or same as text command. Provider switch clears the model override. |
 | `/model <id\|default>` | Same as above as text command. |
 | `/think <level\|auto\|default>` | Thinking override for this chat. |
-| `/max_steps [n\|default]`, `/settings [reset]` | Step limit / show or clear all overrides. |
+| `/max_steps [n\|default]`, `/task_timeout <duration\|default>`, `/shell_timeout <duration\|default>`, `/settings [reset]` | Step, task, and shell limits / show or clear all overrides. Durations use Go syntax (`90s`, `10m`, `1h`). |
 | `/memory`, `/remember <note>`, `/forget [keyword]` | Show memory state / pin one lasting fact / clear notes + pending sources for the whole chat (keyword deletes matches only). Files, history, schedules stay. |
 | `/companion` | Quiet check-ins for this chat: on by default, `/companion` shows buttons, `/companion on\|off\|default\|status` as text. Chat-wide. |
 | `/new` | Clear this topic's history. Files and schedules stay. |
 | `/cancel` | Stop this topic's task. Finished side effects stay. |
 | `/help` | Command list. |
 | `/update`, `/restart` | Admin only (`telegram.admin_user_ids`, must also be in `allowed_users`), private chat only, no active tasks. Summary here, details in [systemd guide](systemd.md#restart-and-update). |
+
+`/task_timeout` and `/shell_timeout` accept positive Go durations (`90s`,
+`10m`, `1h`) and persist as chat-wide overrides; bare commands show the
+effective value and `default` restores the configured limit. They apply to the
+next task, not one already running. Managed process sessions may use the longer
+`limits.interactive_task_timeout`.
 
 Steering a running task: new text from the same sender in the same
 chat/topic is merged (up to 16 messages / 64 KiB) into the next model

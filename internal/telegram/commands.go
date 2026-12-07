@@ -22,6 +22,8 @@ func DefaultCommands() []BotCommand {
 		{Command: "model", Description: "Set this chat's model"},
 		{Command: "think", Description: "Set this chat's thinking level"},
 		{Command: "max_steps", Description: "Show or set this chat's maximum model steps"},
+		{Command: "task_timeout", Description: "Show or set this chat's task timeout"},
+		{Command: "shell_timeout", Description: "Show or set this chat's shell timeout"},
 		{Command: "settings", Description: "Show settings or restore defaults"},
 		{Command: "companion", Description: "Enable or disable quiet check-ins for this chat"},
 		{Command: "memory", Description: "Show notes, pending sources, retries, and memory loss"},

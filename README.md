@@ -144,6 +144,7 @@ privacy via BotFather and mention the bot.
 | --- | --- |
 | `/status`, `/help` | Show setup snapshot · list commands |
 | `/models`, `/provider`, `/model`, `/think`, `/max_steps`, `/settings` | View or switch this chat's model setup |
+| `/task_timeout`, `/shell_timeout` | Set this chat's task or shell timeout |
 | `/memory`, `/forget`, `/companion` | View memory · clear notes · tune check-ins |
 | `/new`, `/cancel` | Fresh conversation · stop the running task |
 | `/update`, `/restart` | Admin-only service update/restart |

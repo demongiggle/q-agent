@@ -106,7 +106,7 @@ func (r *Runtime) inboundCommand(ctx context.Context, m platform.Message) (bool,
 		switch fields[0] {
 		case "/update", "/restart":
 			return true, r.maintenanceCommand(ctx, m, fields)
-		case "/provider", "/model", "/think", "/max_steps", "/settings":
+		case "/provider", "/model", "/think", "/max_steps", "/task_timeout", "/shell_timeout", "/settings":
 			return true, r.chatSettings(m, fields)
 		case "/companion":
 			return true, r.companionCommand(m, fields)

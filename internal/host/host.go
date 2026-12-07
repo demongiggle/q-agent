@@ -9,6 +9,7 @@ import (
 	"q-agent/internal/localtools"
 	"q-agent/internal/process"
 	"q-agent/internal/redaction"
+	"time"
 )
 
 type Runner struct {
@@ -40,6 +41,14 @@ func (r *Runner) Execute(ctx context.Context, call llm.ToolCall) (string, error)
 		}
 	}
 	return localtools.Execute(ctx, call, r.Options)
+}
+
+// SetShellTimeout installs the per-chat shell window for this task's runner.
+// The runner is created fresh per task, so concurrent chats never share it.
+func (r *Runner) SetShellTimeout(timeout time.Duration) {
+	if timeout > 0 {
+		r.Options.ShellTimeout = timeout
+	}
 }
 
 // SetShellTimeoutHook installs the interactive shell-timeout decision callback

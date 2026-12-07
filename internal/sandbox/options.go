@@ -43,6 +43,14 @@ func (r *Runner) Execute(ctx context.Context, call llm.ToolCall) (string, error)
 	return execute(ctx, r.Options, r.RootFS, call)
 }
 
+// SetShellTimeout installs the per-chat shell window for this task's runner.
+// The runner is created fresh per task, so concurrent chats never share it.
+func (r *Runner) SetShellTimeout(timeout time.Duration) {
+	if timeout > 0 {
+		r.Options.ShellTimeout = timeout
+	}
+}
+
 // FatalError indicates that the execution boundary failed. The agent must stop
 // the run rather than offer this failure to the model as a recoverable tool error.
 type FatalError struct{ Cause error }

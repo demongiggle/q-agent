@@ -47,10 +47,14 @@ func parseShellDecision(text string) (bool, bool) {
 
 // requestShellExtend asks the task owner whether a timed-out shell should
 // continue. Scheduled runs (runID != "") have no interactive user and are
-// terminated. It returns true to extend for another ShellTimeout window.
-func (r *Runtime) requestShellExtend(ctx context.Context, owner platform.Message, runID, command string, lastLines []string) bool {
+// terminated. timeout is the task's effective shell window. It returns true
+// to extend for another shell window.
+func (r *Runtime) requestShellExtend(ctx context.Context, owner platform.Message, runID string, timeout time.Duration, command string, lastLines []string) bool {
 	if runID != "" {
 		return false
+	}
+	if timeout <= 0 {
+		timeout = r.Config.ShellDuration()
 	}
 	key := owner.WorkspaceKey()
 	r.mu.Lock()
@@ -68,7 +72,7 @@ func (r *Runtime) requestShellExtend(ctx context.Context, owner platform.Message
 	wait := r.Config.ShellPromptWait()
 	r.mu.Unlock()
 
-	prompt := shellDecisionText(r.Config.ShellDuration(), lastLines)
+	prompt := shellDecisionText(timeout, lastLines)
 	prompt = r.Options.Redaction.Text(redaction.Remote, prompt)
 	// Queue first so observers seeing shellPrompts always find the prompt
 	// already in the outbox (reply formatting must not widen the race).

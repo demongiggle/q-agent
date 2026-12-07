@@ -45,6 +45,8 @@ type task struct {
 	pending       []platform.Message
 	wake          chan struct{}
 	interactive   func()
+	// shellTimeout is the per-chat shell window captured when the task starts.
+	shellTimeout time.Duration
 }
 type Runtime struct {
 	Config            config.Config
@@ -195,6 +197,16 @@ func (r *Runtime) run(ctx context.Context, m platform.Message, runID string) boo
 					}
 					options.OnToolEnd = func(name string, toolErr error) { live.ToolEnd(name, toolCount, toolErr) }
 					baseTools := r.Tools(root)
+					r.mu.Lock()
+					active := r.active[m.WorkspaceKey()]
+					r.mu.Unlock()
+					shellTimeout := active.shellTimeout
+					if shellTimeout <= 0 {
+						shellTimeout = r.Config.ShellDuration()
+					}
+					if setter, ok := baseTools.(shellTimeoutSetter); ok {
+						setter.SetShellTimeout(shellTimeout)
+					}
 					// Compose MCP tools with the built-in host/sandbox and
 					// schedule tools for this task only: one wrapper per
 					// task means concurrent chats never share MCP
@@ -206,9 +218,6 @@ func (r *Runtime) run(ctx context.Context, m platform.Message, runID string) boo
 					tools := &learningTools{base: &scheduleTools{base: mcpTools, runtime: r, owner: m}, runtime: r, owner: m}
 					if setter, ok := interface{}(tools).(interface{ SetProcessHooks(process.Hooks) }); ok {
 						interimSequence := 0
-						r.mu.Lock()
-						active := r.active[m.WorkspaceKey()]
-						r.mu.Unlock()
 						setter.SetProcessHooks(process.Hooks{
 							OnStart: active.interactive, Wake: active.wake, HumanAvailable: runID == "",
 							HasInput: func() bool { r.mu.Lock(); defer r.mu.Unlock(); return len(r.active[m.WorkspaceKey()].pending) > 0 },
@@ -221,8 +230,9 @@ func (r *Runtime) run(ctx context.Context, m platform.Message, runID string) boo
 					if setter, ok := interface{}(tools).(shellHookSetter); ok {
 						hookOwner := m
 						hookRunID := runID
+						hookTimeout := shellTimeout
 						setter.SetShellTimeoutHook(func(hookCtx context.Context, command string, lastLines []string) bool {
-							return r.requestShellExtend(hookCtx, hookOwner, hookRunID, command, lastLines)
+							return r.requestShellExtend(hookCtx, hookOwner, hookRunID, hookTimeout, command, lastLines)
 						}, r.Config.ShellExtends())
 					}
 					// A cancelled run must not leave a shell prompt parked.

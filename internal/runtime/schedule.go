@@ -26,9 +26,10 @@ func (r *Runtime) startLocked(ctx context.Context, m platform.Message, runID str
 			return nil
 		}
 	}
-	taskCtx, cancel := newTaskContext(ctx, r.Config.TaskDuration())
+	taskTimeout, shellTimeout := r.chatTimeoutDurations(m)
+	taskCtx, cancel := newTaskContext(ctx, taskTimeout)
 	key := m.WorkspaceKey()
-	r.active[key] = task{topic: m.TopicID, user: m.UserID, ctx: taskCtx, cancel: cancel, wake: make(chan struct{}, 1), interactive: func() { taskCtx.openInteractive(r.Config.InteractiveTaskDuration()) }}
+	r.active[key] = task{topic: m.TopicID, user: m.UserID, ctx: taskCtx, cancel: cancel, wake: make(chan struct{}, 1), interactive: func() { taskCtx.openInteractive(r.Config.InteractiveTaskDuration()) }, shellTimeout: shellTimeout}
 	r.wg.Add(1)
 	go func() {
 		defer r.wg.Done()

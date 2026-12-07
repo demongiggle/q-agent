@@ -49,6 +49,7 @@ func (r *Runtime) chatModel(m platform.Message) (state.ChatModel, error) {
 }
 
 func (r *Runtime) resolveChatModel(selected state.ChatModel) (state.ChatModel, error) {
+	selected = r.applyTimeoutDefaults(selected)
 	if selected.MaxSteps <= 0 {
 		selected.MaxSteps = r.Config.Limits.MaxSteps
 		if selected.MaxSteps <= 0 {
