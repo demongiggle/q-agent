@@ -200,3 +200,69 @@ func TestChatShellTimeoutAppliesToTaskRunner(t *testing.T) {
 		t.Fatalf("runner shell timeout = %s", capture.timeout)
 	}
 }
+
+func TestChatShellTimeoutAppliesToScheduledTask(t *testing.T) {
+	r, _, _ := fixture(t)
+	capture := &shellTimeoutCapture{}
+	r.Tools = func(string) agent.Tools { return capture }
+	ctx := context.Background()
+	must(t, r.Handle(ctx, input(1, -10, 8, 1, "/shell_timeout 50s")))
+	enqueue(t, r, input(0, -10, 8, 1, ""), "agent", time.Now())
+	must(t, r.dispatchScheduled(ctx))
+	r.Wait()
+	if capture.timeout != 50*time.Second {
+		t.Fatalf("scheduled runner shell timeout = %s", capture.timeout)
+	}
+}
+
+func TestChatTimeoutCommandsSurviveBrokenProvider(t *testing.T) {
+	r, _, _ := fixture(t)
+	ctx := context.Background()
+	m := input(1, -10, 7, 1, "/task_timeout 20m")
+	must(t, r.Handle(ctx, m))
+	m.UpdateID++
+	m.Text = "/shell_timeout 45s"
+	must(t, r.Handle(ctx, m))
+	raw, err := r.Store.ChatModel(m.WorkspaceKey())
+	must(t, err)
+	raw.Provider = "gone"
+	raw.ProviderPinned = true
+	must(t, r.Store.SetChatModel(m.WorkspaceKey(), raw))
+	// Status and bare commands need no provider resolution.
+	if status := r.statusLocked(m); !strings.Contains(status, "Task timeout: 20m") || !strings.Contains(status, "Shell timeout: 45s") {
+		t.Fatalf("status lost timeouts with broken provider: %s", status)
+	}
+	m.UpdateID++
+	m.Text = "/task_timeout"
+	must(t, r.Handle(ctx, m))
+	m.UpdateID++
+	m.Text = "/shell_timeout"
+	must(t, r.Handle(ctx, m))
+	// A timeout change still saves without resolving the stale provider.
+	m.UpdateID++
+	m.Text = "/shell_timeout 50s"
+	must(t, r.Handle(ctx, m))
+	raw, err = r.Store.ChatModel(m.WorkspaceKey())
+	must(t, err)
+	if raw.ShellTimeout != "50s" {
+		t.Fatalf("timeout not saved: %+v", raw)
+	}
+	texts := drainRuntimeReplies(t, r)
+	if !containsAny(texts, "Task timeout: 20m") || !containsAny(texts, "Shell timeout: 45s") || !containsAny(texts, "Settings saved") {
+		t.Fatalf("unexpected replies: %q", texts)
+	}
+}
+
+func TestChatTimeoutDurationsFallBackForInvalidConfig(t *testing.T) {
+	r, _, _ := fixture(t)
+	r.Config.Limits.TaskTimeout = "bogus"
+	r.Config.Limits.ShellTimeout = ""
+	task, shell := r.chatTimeoutDurations(input(0, -10, 0, 1, ""))
+	if task != 5*time.Minute || shell != 2*time.Minute {
+		t.Fatalf("fallback durations: %s %s", task, shell)
+	}
+	status := r.statusLocked(input(0, -10, 0, 1, ""))
+	if !strings.Contains(status, "Task timeout: 5m") || !strings.Contains(status, "Shell timeout: 2m") {
+		t.Fatalf("fallback status: %s", status)
+	}
+}

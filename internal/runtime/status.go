@@ -63,15 +63,14 @@ func (r *Runtime) statusLocked(m platform.Message) string {
 	provider := model
 	thinking := model
 	maxSteps := "Unavailable (settings read failed)"
-	taskTimeout := r.Config.Limits.TaskTimeout
-	shellTimeout := r.Config.Limits.ShellTimeout
+	timeouts := r.chatTimeoutSettings(m)
+	taskTimeout := timeouts.TaskTimeout
+	shellTimeout := timeouts.ShellTimeout
 	if selected, err := r.chatModel(m); err == nil {
 		model = selected.Model
 		provider = selected.Provider
 		thinking = *selected.Thinking
 		maxSteps = fmt.Sprint(selected.MaxSteps)
-		taskTimeout = selected.TaskTimeout
-		shellTimeout = selected.ShellTimeout
 	}
 	if thinking == "" {
 		thinking = "Provider default"

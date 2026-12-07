@@ -43,10 +43,7 @@ func (r *Runtime) chatSettings(m platform.Message, fields []string) error {
 			return r.reply(m, fmt.Sprintf("Maximum model steps: %d\nUse /max_steps <positive integer> or /max_steps default. Applies to this entire chat (all topics), including scheduled tasks. Timeout limits still apply.", selected.MaxSteps))
 		}
 		if fields[0] == "/task_timeout" || fields[0] == "/shell_timeout" {
-			selected, err := r.chatModel(m)
-			if err != nil {
-				return err
-			}
+			selected := r.chatTimeoutSettings(m)
 			if fields[0] == "/task_timeout" {
 				return r.reply(m, fmt.Sprintf("Task timeout: %s\nUse /task_timeout <positive duration> (for example 10m) or /task_timeout default. Applies to this entire chat (all topics), including scheduled tasks.", selected.TaskTimeout))
 			}
@@ -67,6 +64,9 @@ func (r *Runtime) chatSettings(m platform.Message, fields []string) error {
 	if err != nil {
 		return err
 	}
+	if fields[0] == "/task_timeout" || fields[0] == "/shell_timeout" {
+		return r.saveChatTimeoutLocked(m, raw, fields[0], fields[1])
+	}
 	before, beforeErr := r.chatModel(m)
 	value := fields[1]
 	switch fields[0] {
@@ -84,26 +84,6 @@ func (r *Runtime) chatSettings(m platform.Message, fields []string) error {
 				return r.reply(m, "Use /max_steps <positive integer> or /max_steps default.")
 			}
 			raw.MaxSteps = n
-		}
-	case "/task_timeout", "/shell_timeout":
-		if value == "default" {
-			if fields[0] == "/task_timeout" {
-				raw.TaskTimeout = ""
-			} else {
-				raw.ShellTimeout = ""
-			}
-			break
-		}
-		if !positiveDuration(value) {
-			if fields[0] == "/task_timeout" {
-				return r.reply(m, "Use /task_timeout <positive duration> (for example 10m) or /task_timeout default.")
-			}
-			return r.reply(m, "Use /shell_timeout <positive duration> (for example 30s) or /shell_timeout default.")
-		}
-		if fields[0] == "/task_timeout" {
-			raw.TaskTimeout = value
-		} else {
-			raw.ShellTimeout = value
 		}
 	case "/provider":
 		name := value
