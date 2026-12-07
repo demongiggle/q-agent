@@ -230,7 +230,9 @@ func publicRecallView(snapshot learning.KnowledgeSnapshot, cfg learning.Config, 
 	notes := make(map[string]learning.Note, len(noteSet))
 	hasNoteTopics := false
 	for _, note := range noteSet {
-		if (onlyID != "" && note.ID != onlyID) || (onlyID == "" && !exporting && note.ArchivedAt != nil) || len(note.SourceIDs) == 0 || !allowed(note.Title) || !allowed(note.Summary) {
+		leadOnly := note.LeadOnly && note.Draft
+		if (onlyID != "" && note.ID != onlyID) || (onlyID == "" && !exporting && note.ArchivedAt != nil) ||
+			(!leadOnly && len(note.SourceIDs) == 0) || !allowed(note.Title) || !allowed(note.Summary) {
 			continue
 		}
 		valid, matches := true, false
@@ -242,6 +244,10 @@ func publicRecallView(snapshot learning.KnowledgeSnapshot, cfg learning.Config, 
 		for _, id := range note.EvidenceIDs {
 			_, ok := evidence[id]
 			valid = valid && ok
+		}
+		if leadOnly && len(note.SourceIDs) == 0 {
+			// A lead note has no fetched source to filter by domain or date.
+			matches = intent.Domain == "" && intent.After.IsZero() && intent.Before.IsZero()
 		}
 		if !valid || !matches {
 			continue

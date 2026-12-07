@@ -282,6 +282,62 @@ func TestLearningWorker(t *testing.T) {
 	}
 }
 
+func TestLearningDocumentLimitMatchesQuestionBudget(t *testing.T) {
+	if learningDocumentLimit != 512<<10 {
+		t.Fatalf("learning document limit = %d, want 512 KiB", learningDocumentLimit)
+	}
+	if learningDocumentLimit != learning.DefaultConfig().PerQuestion.StorageBytes {
+		t.Fatalf("learning document limit %d does not match the per-question storage budget %d",
+			learningDocumentLimit, learning.DefaultConfig().PerQuestion.StorageBytes)
+	}
+}
+
+func TestLearningWorkerAcceptsDocumentAboveOldLimit(t *testing.T) {
+	const uri = "https://example.org/large"
+	const quote = "This public question has a relevant paragraph."
+	article := "<title>Large document</title><p>" + strings.Repeat("padding ", 18000) + "</p><p>" + quote + "</p>"
+	if len(article) <= 128<<10 || len(article) > learningDocumentLimit {
+		t.Fatalf("fixture size = %d, want between 128 KiB and the document limit", len(article))
+	}
+	ctx := context.Background()
+	dir := t.TempDir()
+	cfg := learning.DefaultConfig()
+	cfg.Enabled = true
+	cfg.Permissions.AllowDomains = []string{"example.org"}
+	c := NewLearningCoordinator(dir)
+	id, err := c.EnqueueResearch(ctx, cfg, "Public question", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	search := discoverySearch(func(context.Context, string, int) ([]learning.SearchHit, learning.Budget, error) {
+		return []learning.SearchHit{{URI: uri}}, learning.Budget{Requests: 1}, nil
+	})
+	fetch := researchFetcher(func(_ context.Context, link string, limit int64) (learning.FetchedDocument, learning.Budget, error) {
+		if link != uri || limit != learningDocumentLimit {
+			t.Fatalf("fetch inputs: %q, %d", link, limit)
+		}
+		now := time.Now().UTC()
+		return learning.FetchedDocument{
+			MediaType: "text/html", Body: []byte(article),
+			Source: learning.Source{
+				Record: learning.Record{SchemaVersion: learning.SchemaVersion, CreatedAt: now, UpdatedAt: now},
+				ID:     "large-source", CanonicalURI: link, FetchedAt: now, Title: "Large document",
+				ContentHash: fmt.Sprintf("%x", sha256.Sum256([]byte(article))), TrustClass: "public_reference",
+			},
+		}, learning.Budget{Requests: 2, Documents: 1}, nil
+	})
+	result, err := c.WorkResearch(ctx, cfg, id, func(string) bool { return true }, search, fetch,
+		localtools.LearningDocumentReader{}, nil)
+	if err != nil || result.State != learning.RunCompleted || result.EvidenceID == "" {
+		t.Fatalf("large document result: %+v, %v", result, err)
+	}
+	snapshot, err := c.Repository().Snapshot(ctx, learning.Partition{Public: true})
+	if err != nil || len(snapshot.Evidence) != 1 || snapshot.Evidence[0].ExcerptOrSummary != quote ||
+		article[snapshot.Evidence[0].Locator.Start:snapshot.Evidence[0].Locator.End] != quote {
+		t.Fatalf("large document evidence: %+v, %v", snapshot, err)
+	}
+}
+
 func TestLearningWorkerDoesNotReplayAnUncertainCall(t *testing.T) {
 	dir := t.TempDir()
 	ctx := context.Background()

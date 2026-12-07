@@ -62,7 +62,7 @@ func (f LearningFetch) fetch(ctx context.Context, client *http.Client, uri strin
 	if err != nil {
 		return doc, usage, err
 	}
-	allowed := allowsLearningRobots(robots)
+	allowed := learningRobotsAllows(robots, u)
 	robots.Body.Close()
 	if !allowed {
 		return doc, usage, learning.ErrDenied
@@ -88,7 +88,23 @@ func (f LearningFetch) fetch(ctx context.Context, client *http.Client, uri strin
 		return doc, usage, learning.ErrDenied
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
-	if err != nil || len(body) == 0 || int64(len(body)) > maxBytes || !utf8.Valid(body) {
+	if err != nil || len(body) == 0 {
+		return doc, usage, learning.ErrDenied
+	}
+	truncated := int64(len(body)) > maxBytes
+	if truncated {
+		body = body[:maxBytes]
+		// A byte cap can split a UTF-8 rune. Drop only the incomplete
+		// trailing rune; invalid bytes earlier in the prefix still fail.
+		for range utf8.UTFMax {
+			r, size := utf8.DecodeLastRune(body)
+			if r != utf8.RuneError || size > 1 {
+				break
+			}
+			body = body[:len(body)-1]
+		}
+	}
+	if !utf8.Valid(body) {
 		return doc, usage, learning.ErrDenied
 	}
 	usage.Documents = 1
@@ -152,11 +168,11 @@ func (f LearningFetch) fetch(ctx context.Context, client *http.Client, uri strin
 	contentHash := hex.EncodeToString(hash[:])
 	id := sha256.Sum256([]byte(uri + ":" + contentHash))
 	return learning.FetchedDocument{
-		MediaType: media, Body: body,
+		MediaType: media, Body: body, Truncated: truncated,
 		Source: learning.Source{
 			Record: learning.Record{SchemaVersion: learning.SchemaVersion, CreatedAt: now, UpdatedAt: now},
 			ID:     hex.EncodeToString(id[:]), CanonicalURI: uri, SyndicationOrigin: syndicationOrigin, Title: title, Publisher: u.Hostname(),
-			PublishedAt: publishedAt, FetchedAt: now, ContentHash: contentHash, TrustClass: "public_reference",
+			PublishedAt: publishedAt, FetchedAt: now, ContentHash: contentHash, Truncated: truncated, TrustClass: "public_reference",
 		},
 	}, usage, nil
 }
@@ -172,9 +188,11 @@ func parseLearningPublication(raw string) time.Time {
 	return time.Time{}
 }
 
-// An absent robots file is allowed. A present file is supported only when it
-// has no exclusions or crawl delays. Ambiguous files fail closed.
-func allowsLearningRobots(resp *http.Response) bool {
+// An absent robots file allows every path. A present file is interpreted per
+// requested path and product token: unrelated Disallow rules, crawl delays and
+// unknown extension directives do not block an allowed page. Malformed agent or
+// rule sections fail closed.
+func learningRobotsAllows(resp *http.Response, target *url.URL) bool {
 	switch resp.StatusCode {
 	case http.StatusNotFound, http.StatusGone:
 		return true
@@ -191,7 +209,46 @@ func allowsLearningRobots(resp *http.Response) bool {
 	if err != nil || len(body) > limit || !utf8.Valid(body) {
 		return false
 	}
-	for line := range strings.SplitSeq(strings.TrimPrefix(string(body), "\uFEFF"), "\n") {
+	groups, ok := parseLearningRobots(string(body))
+	if !ok {
+		return false
+	}
+	rules := learningRobotsRules(groups, "q-agent")
+	path := target.EscapedPath()
+	if path == "" {
+		path = "/"
+	}
+	if target.RawQuery != "" {
+		path += "?" + target.RawQuery
+	}
+	allowed, matched := true, -1
+	for _, rule := range rules {
+		if !learningRobotsPatternMatches(rule.pattern, path) {
+			continue
+		}
+		// The longest matching rule wins; Allow wins a tie.
+		if len(rule.pattern) > matched || (len(rule.pattern) == matched && rule.allow) {
+			allowed, matched = rule.allow, len(rule.pattern)
+		}
+	}
+	return allowed
+}
+
+type learningRobotsGroup struct {
+	agents []string
+	rules  []learningRobotsRule
+}
+
+type learningRobotsRule struct {
+	allow   bool
+	pattern string
+}
+
+func parseLearningRobots(body string) ([]learningRobotsGroup, bool) {
+	var groups []learningRobotsGroup
+	current := -1
+	agentsOpen := false
+	for line := range strings.SplitSeq(strings.TrimPrefix(body, "\uFEFF"), "\n") {
 		line, _, _ = strings.Cut(line, "#")
 		line = strings.TrimSpace(line)
 		if line == "" {
@@ -199,19 +256,101 @@ func allowsLearningRobots(resp *http.Response) bool {
 		}
 		key, value, ok := strings.Cut(line, ":")
 		if !ok {
-			return false
+			return nil, false
 		}
-		switch strings.ToLower(strings.TrimSpace(key)) {
-		case "user-agent", "allow", "sitemap":
-		case "disallow":
-			if strings.TrimSpace(value) != "" {
-				return false
+		key = strings.ToLower(strings.TrimSpace(key))
+		value = strings.TrimSpace(value)
+		switch key {
+		case "user-agent":
+			if value == "" {
+				return nil, false
 			}
+			if current < 0 || !agentsOpen {
+				groups = append(groups, learningRobotsGroup{})
+				current = len(groups) - 1
+			}
+			groups[current].agents = append(groups[current].agents, strings.ToLower(value))
+			agentsOpen = true
+		case "allow", "disallow":
+			if current < 0 {
+				return nil, false
+			}
+			agentsOpen = false
+			if value == "" {
+				// An empty Disallow grants every path; an empty Allow is a no-op.
+				continue
+			}
+			groups[current].rules = append(groups[current].rules, learningRobotsRule{allow: key == "allow", pattern: value})
+		case "crawl-delay", "sitemap", "host", "clean-param", "request-rate", "visit-time":
+			// Recognized extensions do not restrict a single document fetch.
+			agentsOpen = false
 		default:
-			return false
+			// Unknown directives are ignored per robots.txt extension rules.
+			agentsOpen = false
 		}
 	}
-	return true
+	return groups, true
+}
+
+func learningRobotsRules(groups []learningRobotsGroup, product string) []learningRobotsRule {
+	specific := false
+	for _, group := range groups {
+		for _, agent := range group.agents {
+			if agent == product {
+				specific = true
+			}
+		}
+	}
+	var rules []learningRobotsRule
+	for _, group := range groups {
+		match := false
+		for _, agent := range group.agents {
+			if (specific && agent == product) || (!specific && agent == "*") {
+				match = true
+			}
+		}
+		if match {
+			rules = append(rules, group.rules...)
+		}
+	}
+	return rules
+}
+
+// learningRobotsPatternMatches applies the robots.txt path grammar: '*' matches
+// any sequence, a trailing '$' anchors the end, and a pattern without '$'
+// matches a path prefix.
+func learningRobotsPatternMatches(pattern, path string) bool {
+	anchored := strings.HasSuffix(pattern, "$")
+	if anchored {
+		pattern = strings.TrimSuffix(pattern, "$")
+	}
+	pi, si, star, retry := 0, 0, -1, 0
+	for si < len(path) {
+		if pi < len(pattern) {
+			switch pattern[pi] {
+			case '*':
+				star, retry = pi, si
+				pi++
+				continue
+			case path[si]:
+				pi++
+				si++
+				continue
+			}
+		} else if !anchored {
+			return true
+		}
+		if star < 0 {
+			return false
+		}
+		pi = star + 1
+		retry++
+		si = retry
+	}
+	for pi < len(pattern) && pattern[pi] == '*' {
+		pi++
+	}
+	return pi == len(pattern)
 }
 
 func learningRobotsOptOut(value string) bool {

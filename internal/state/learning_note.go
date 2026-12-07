@@ -18,10 +18,21 @@ func (hit LearningRecall) Markdown(policy *learning.ResearchSourcePolicy, now ti
 	var text strings.Builder
 	fmt.Fprintf(&text, "## Research question: %s\n\nSummary: %s\n\n", hit.Note.Title, hit.Note.Summary)
 	if hit.Note.Draft {
-		fmt.Fprintf(&text, "Status: Draft / unverified (source coverage %.0f%%).\n\n", 100*hit.Note.CoverageScore)
+		if hit.Note.LeadOnly {
+			text.WriteString("Status: Lead only / unverified (candidate sources found, no matching excerpt).\n\n")
+		} else {
+			fmt.Fprintf(&text, "Status: Draft / unverified (source coverage %.0f%%).\n\n", 100*hit.Note.CoverageScore)
+		}
+		if text.Len() > limit {
+			return ""
+		}
 	}
 	for i, source := range hit.Sources {
-		fmt.Fprintf(&text, "- Source %d: %s (read %s", i+1, source.CanonicalURI, source.FetchedAt.UTC().Format(time.DateOnly))
+		label := "Source"
+		if hit.Note.LeadOnly {
+			label = "Lead"
+		}
+		fmt.Fprintf(&text, "- %s %d: %s (read %s", label, i+1, source.CanonicalURI, source.FetchedAt.UTC().Format(time.DateOnly))
 		if source.PublishedAt != nil {
 			fmt.Fprintf(&text, ", published %s", source.PublishedAt.UTC().Format(time.DateOnly))
 		}
@@ -41,6 +52,14 @@ func (hit LearningRecall) Markdown(policy *learning.ResearchSourcePolicy, now ti
 				if text.Len() > limit {
 					return ""
 				}
+			}
+		}
+	}
+	if hit.Note.LeadOnly {
+		for i, uri := range hit.Note.CandidateURIs {
+			fmt.Fprintf(&text, "- Candidate %d (unverified lead): %s\n", i+1, uri)
+			if text.Len() > limit {
+				return ""
 			}
 		}
 	}

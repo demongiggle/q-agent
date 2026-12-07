@@ -23,13 +23,16 @@ func TestLearningTwoSourceWorker(t *testing.T) {
 		allowPartial     bool
 		wantDraft        bool
 		noEvidence       bool
+		fetchFails       bool
+		wantLeadOnly     bool
 	}{
-		{"syndication then distinct source", 8, learning.RunCompleted, 3, true, true, false, false},
-		{"syndication and duplicate text", 8, learning.RunUnresolved, 3, false, false, false, false},
-		{"exhausted after first source", 3, learning.RunBudgetExhausted, 1, false, false, false, false},
-		{"keep draft after candidate exhaustion", 8, learning.RunCompleted, 3, false, true, true, false},
-		{"keep draft when no fetch budget remains", 3, learning.RunCompleted, 1, false, true, true, false},
-		{"never save search hits alone", 8, learning.RunUnresolved, 3, false, true, false, true},
+		{"syndication then distinct source", 8, learning.RunCompleted, 3, true, true, false, false, false, false},
+		{"syndication and duplicate text", 8, learning.RunUnresolved, 3, false, false, false, false, false, false},
+		{"exhausted after first source", 3, learning.RunBudgetExhausted, 1, false, false, false, false, false, false},
+		{"keep draft after candidate exhaustion", 8, learning.RunCompleted, 3, false, true, true, false, false, false},
+		{"keep draft when no fetch budget remains", 3, learning.RunCompleted, 1, false, true, true, false, false, false},
+		{"keep lead-only when no excerpt matches", 8, learning.RunCompleted, 3, false, true, false, true, false, true},
+		{"keep lead-only when every fetch fails", 8, learning.RunCompleted, 3, false, true, false, false, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
@@ -53,6 +56,9 @@ func TestLearningTwoSourceWorker(t *testing.T) {
 			fetches := 0
 			fetch := researchFetcher(func(_ context.Context, uri string, _ int64) (learning.FetchedDocument, learning.Budget, error) {
 				fetches++
+				if tc.fetchFails {
+					return learning.FetchedDocument{}, learning.Budget{Requests: 2}, errors.New("fetch unavailable")
+				}
 				now := time.Now().UTC()
 				text, origin := primaryText, ""
 				if uri == mirror {
@@ -85,8 +91,30 @@ func TestLearningTwoSourceWorker(t *testing.T) {
 			if err != nil || len(snap.Claims) != 0 {
 				t.Fatalf("knowledge: %+v, %v", snap, err)
 			}
+			if tc.wantLeadOnly {
+				wantSources, wantCandidates := 3, 0
+				if tc.fetchFails {
+					wantSources, wantCandidates = 0, 3
+				}
+				if !result.Draft || !result.LeadOnly || result.StopReason != "lead_only_recorded" ||
+					result.CoverageScore != 0 || len(result.EvidenceIDs) != 0 || len(snap.Notes) != 1 ||
+					!snap.Notes[0].Draft || !snap.Notes[0].LeadOnly || len(snap.Notes[0].EvidenceIDs) != 0 ||
+					len(snap.Sources) != wantSources || len(snap.Notes[0].SourceIDs) != wantSources ||
+					len(snap.Notes[0].CandidateURIs) != wantCandidates {
+					t.Fatalf("lead-only draft not committed as unverified: %+v, %+v", result, snap)
+				}
+				hits, err := c.repo.RecallPublic(ctx, cfg, "Public question", func(string) bool { return true }, 5)
+				if err != nil || len(hits) != 1 || !strings.Contains(hits[0].Markdown(nil, time.Now(), 2048), "Lead only / unverified") {
+					t.Fatalf("lead-only draft missing its recall label: %+v, %v", hits, err)
+				}
+				replayed, err := NewLearningCoordinator(dir).WorkResearch(ctx, cfg, id, func(string) bool { return true }, search, fetch, localtools.LearningDocumentReader{}, nil)
+				if err != nil || !replayed.LeadOnly || fetches != tc.wantFetch {
+					t.Fatalf("lead-only replay fetched again or changed status: %+v, %v", replayed, err)
+				}
+				return
+			}
 			if tc.wantDraft {
-				if !result.Draft || result.StopReason != "partial_source_recorded" ||
+				if !result.Draft || result.LeadOnly || result.StopReason != "partial_source_recorded" ||
 					result.CoverageScore != 0.5 || len(result.EvidenceIDs) != 1 || len(snap.Notes) != 1 ||
 					len(snap.Sources) != 1 || !snap.Notes[0].Draft || snap.Notes[0].CoverageScore != 0.5 ||
 					len(snap.Notes[0].CandidateURIs) != 2 {

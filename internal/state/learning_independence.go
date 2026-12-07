@@ -28,6 +28,11 @@ func (c *LearningCoordinator) advanceMultiSource(ctx context.Context, lease lear
 		run.CoverageScore = 0.5
 		run.State, cp.NextIntent = learning.RunValidating, "validate"
 	}
+	finishLeadOnly := func() {
+		cp.ResearchDraft, cp.ResearchLeadOnly = true, true
+		run.CoverageScore = 0
+		run.State, cp.NextIntent = learning.RunValidating, "validate"
+	}
 	if len(cp.ResearchReferences) != 0 && !c.researchCitationAllowed(cfg, allow, run) {
 		run.CoverageScore = 0
 		return stop("policy_changed")
@@ -57,6 +62,10 @@ func (c *LearningCoordinator) advanceMultiSource(ctx context.Context, lease lear
 				finishPartial()
 				return c.Checkpoint(ctx, lease, current.Version, run)
 			}
+			if canKeepResearchLeadOnly(cfg, plan, cp, draftClaims) {
+				finishLeadOnly()
+				return c.Checkpoint(ctx, lease, current.Version, run)
+			}
 			return stop("insufficient_independent_sources")
 		}
 		uri := cp.ResearchCandidates[attempt]
@@ -77,10 +86,17 @@ func (c *LearningCoordinator) advanceMultiSource(ctx context.Context, lease lear
 	current, run = latest, latest.Run
 	cp = run.Checkpoint
 	if errors.Is(err, ErrLearningBudget) {
-		if terminalLearningRun(run.State) || !canKeepResearchDraft(cfg, plan, cp, draftClaims) {
+		if terminalLearningRun(run.State) {
 			return err
 		}
-		finishPartial()
+		switch {
+		case canKeepResearchDraft(cfg, plan, cp, draftClaims):
+			finishPartial()
+		case canKeepResearchLeadOnly(cfg, plan, cp, draftClaims):
+			finishLeadOnly()
+		default:
+			return err
+		}
 		cp.ResearchRequests = run.Spent.Requests
 		return c.Checkpoint(ctx, lease, current.Version, run)
 	}
@@ -101,11 +117,17 @@ func (c *LearningCoordinator) advanceMultiSource(ctx context.Context, lease lear
 			return stop("provider_failed")
 		}
 		cp.ResearchAttempt++
-		if err == nil && source != nil && evidence != nil {
-			ref := learning.ResearchReference{Source: *source, Evidence: evidence}
-			if independentResearchReference(ref, cp.ResearchReferences) {
-				cp.ResearchReferences = append(cp.ResearchReferences, ref)
-				cp.Fingerprints = append(cp.Fingerprints, source.ContentHash)
+		if err == nil && source != nil {
+			if evidence != nil {
+				ref := learning.ResearchReference{Source: *source, Evidence: evidence}
+				if independentResearchReference(ref, cp.ResearchReferences) {
+					cp.ResearchReferences = append(cp.ResearchReferences, ref)
+					cp.Fingerprints = append(cp.Fingerprints, source.ContentHash)
+				} else {
+					addResearchLeadSource(cp, *source)
+				}
+			} else {
+				addResearchLeadSource(cp, *source)
 			}
 		}
 		target := plan.EvidenceRequirements.MinIndependentSources
@@ -117,9 +139,12 @@ func (c *LearningCoordinator) advanceMultiSource(ctx context.Context, lease lear
 				run.State, cp.NextIntent = learning.RunValidating, "validate"
 			}
 		} else if cp.ResearchAttempt == len(cp.ResearchCandidates) {
-			if canKeepResearchDraft(cfg, plan, cp, draftClaims) {
+			switch {
+			case canKeepResearchDraft(cfg, plan, cp, draftClaims):
 				finishPartial()
-			} else {
+			case canKeepResearchLeadOnly(cfg, plan, cp, draftClaims):
+				finishLeadOnly()
+			default:
 				run.State, run.StopReason, cp.NextIntent = learning.RunUnresolved, "insufficient_independent_sources", ""
 			}
 		}
@@ -132,6 +157,25 @@ func canKeepResearchDraft(cfg learning.Config, plan learning.Plan, cp *learning.
 	refs := cp.ResearchReferences
 	return cfg.AllowPartial && !draftClaims && plan.EvidenceRequirements.MinIndependentSources == 2 &&
 		len(refs) == 1 && refs[0].Evidence != nil && !plan.EvidenceRequirements.HasRequiredSources(refs)
+}
+
+// canKeepResearchLeadOnly keeps a zero-coverage note when candidates or fetched
+// pages exist but none yielded a verified excerpt. It never records evidence or
+// a claim, so the note stays visibly unverified.
+func canKeepResearchLeadOnly(cfg learning.Config, plan learning.Plan, cp *learning.Checkpoint, draftClaims bool) bool {
+	return cfg.AllowPartial && !draftClaims && cp.ResearchClaim == nil &&
+		plan.EvidenceRequirements.MinIndependentSources == 2 && len(cp.ResearchReferences) == 0 &&
+		(len(cp.ResearchLeadSources) > 0 || len(cp.ResearchCandidates) > 0)
+}
+
+func addResearchLeadSource(cp *learning.Checkpoint, source learning.Source) {
+	if source.ID == "" || len(cp.ResearchLeadSources) >= multiSourceMaxAttempts ||
+		slices.ContainsFunc(cp.ResearchLeadSources, func(prior learning.Source) bool {
+			return prior.ID == source.ID || prior.ContentHash == source.ContentHash
+		}) {
+		return
+	}
+	cp.ResearchLeadSources = append(cp.ResearchLeadSources, source)
 }
 
 func independentResearchCandidates(uris []string) []string {

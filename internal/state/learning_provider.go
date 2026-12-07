@@ -148,8 +148,10 @@ func (c *LearningCoordinator) admitProvider(ctx context.Context, lease learning.
 		record.Run.UpdatedAt = now
 	}
 	if !runFits || !planFits || !questionRunFits || !quotaFits {
-		if cp.NextIntent == "fetch_multiple" && canKeepResearchDraft(cfg, plan, &cp, slices.Contains(plan.Steps, "draft_claim")) {
-			// The worker can validate the saved excerpt without another reservation.
+		if cp.NextIntent == "fetch_multiple" &&
+			(canKeepResearchDraft(cfg, plan, &cp, slices.Contains(plan.Steps, "draft_claim")) ||
+				canKeepResearchLeadOnly(cfg, plan, &cp, slices.Contains(plan.Steps, "draft_claim"))) {
+			// The worker can validate the saved source or lead without another reservation.
 			return nil, ErrLearningBudget
 		}
 		record.Run.State = learning.RunBudgetExhausted

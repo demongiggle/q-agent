@@ -127,24 +127,28 @@ type Checkpoint struct {
 	ResearchCandidates []string `json:"research_candidates,omitempty"`
 	ResearchAttempt    int      `json:"research_attempt,omitempty"`
 	// ResearchRequests is the reserved request count at the last saved HTTP outcome.
-	ResearchRequests      int64               `json:"research_requests,omitempty"`
-	ResearchDraft         bool                `json:"research_draft,omitempty"`
-	ResearchReferences    []ResearchReference `json:"research_references,omitempty"`
-	ResearchURI           string              `json:"research_uri,omitempty"`
-	ResearchSource        *Source             `json:"research_source,omitempty"`
-	ResearchEvidence      *Evidence           `json:"research_evidence,omitempty"`
-	ResearchSummary       string              `json:"research_summary,omitempty"`
-	ResearchSummaryStatus string              `json:"research_summary_status,omitempty"`
-	ResearchClaim         *Claim              `json:"research_claim,omitempty"`
-	PublishedClaimID      string              `json:"published_claim_id,omitempty"`
-	PublishedClaimChange  string              `json:"published_claim_change,omitempty"`
-	PublishedConflict     bool                `json:"published_conflict,omitempty"`
-	Version               uint64              `json:"version"`
-	OpenQuestions         []string            `json:"open_questions"`
-	Fingerprints          []string            `json:"fingerprints"`
-	Spent                 Budget              `json:"spent_budget"`
-	OperationID           string              `json:"operation_id,omitempty"`
-	NextIntent            string              `json:"next_intent"`
+	ResearchRequests   int64               `json:"research_requests,omitempty"`
+	ResearchDraft      bool                `json:"research_draft,omitempty"`
+	ResearchLeadOnly   bool                `json:"research_lead_only,omitempty"`
+	ResearchReferences []ResearchReference `json:"research_references,omitempty"`
+	// ResearchLeadSources are fetched pages that yielded no matching excerpt.
+	// They can be stored as unverified leads but never as evidence.
+	ResearchLeadSources   []Source  `json:"research_lead_sources,omitempty"`
+	ResearchURI           string    `json:"research_uri,omitempty"`
+	ResearchSource        *Source   `json:"research_source,omitempty"`
+	ResearchEvidence      *Evidence `json:"research_evidence,omitempty"`
+	ResearchSummary       string    `json:"research_summary,omitempty"`
+	ResearchSummaryStatus string    `json:"research_summary_status,omitempty"`
+	ResearchClaim         *Claim    `json:"research_claim,omitempty"`
+	PublishedClaimID      string    `json:"published_claim_id,omitempty"`
+	PublishedClaimChange  string    `json:"published_claim_change,omitempty"`
+	PublishedConflict     bool      `json:"published_conflict,omitempty"`
+	Version               uint64    `json:"version"`
+	OpenQuestions         []string  `json:"open_questions"`
+	Fingerprints          []string  `json:"fingerprints"`
+	Spent                 Budget    `json:"spent_budget"`
+	OperationID           string    `json:"operation_id,omitempty"`
+	NextIntent            string    `json:"next_intent"`
 }
 
 type Run struct {
@@ -170,6 +174,7 @@ type Source struct {
 	PublishedAt       *time.Time   `json:"published_at,omitempty"`
 	FetchedAt         time.Time    `json:"fetched_at"`
 	ContentHash       string       `json:"content_hash"`
+	Truncated         bool         `json:"truncated,omitempty"`
 	License           string       `json:"license,omitempty"`
 	TrustClass        string       `json:"trust_class"`
 	Check             *SourceCheck `json:"revalidation,omitempty"`
@@ -276,6 +281,7 @@ func (c Claim) Validate() error {
 type Note struct {
 	Record
 	Draft         bool       `json:"draft,omitempty"`
+	LeadOnly      bool       `json:"lead_only,omitempty"`
 	CoverageScore float64    `json:"coverage_score,omitempty"`
 	CandidateURIs []string   `json:"candidate_uris,omitempty"`
 	ID            string     `json:"note_id"`

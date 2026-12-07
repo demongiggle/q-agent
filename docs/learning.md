@@ -86,10 +86,13 @@ contacting a provider. Work acquires that candidate's lease and rechecks
 policy before sending its question. The worker searches once and attempts
 to retrieve the first eligible result. Source retrieval requires HTTPS on
 the standard port and public IPv4 (and obeys optional `allow_domains` and
-`block_domains`). It rejects redirects, query parameters, and documents over
-128 KiB. Sites with a recognized robots file containing exclusions, delays,
-or unknown directives are skipped conservatively. Document opt-outs also
-prevent recording.
+`block_domains`). It rejects redirects and query parameters, and reads at
+most the first 512 KiB of a document. Larger documents are truncated at a
+UTF-8 boundary and marked `truncated` in source metadata; the retained prefix
+still supports `source-bytes-v1` offsets. Robots rules are evaluated per
+requested path with the usual longest-match precedence, so unrelated
+`Disallow` rules, `Crawl-delay` lines, and unknown extension directives do not
+block an allowed page. Document opt-outs also prevent recording.
 
 Work records the run state, transition timestamps and stop reason. A
 successful run stores fetched source metadata and a reference note in
@@ -103,9 +106,10 @@ outside durable storage.
 The `source-bytes-v1` locator uses zero-based byte offsets with an exclusive
 end. To verify a citation, match the SHA-256 hash of the fetched response
 body against the stored source hash, then compare the indicated bytes to
-the saved excerpt. When present, the work response includes the
-`evidence_id`. The excerpt preserves provenance. Claim generation and
-cross-source verification are later stages.
+the saved excerpt. A `truncated` source hash covers the retained 512 KiB
+prefix, so the same offsets apply to the fetched representation. When present,
+the work response includes the `evidence_id`. The excerpt preserves
+provenance. Claim generation and cross-source verification are later stages.
 
 To resume after a crash, invoke work with the same run ID after the
 lease expires. A saved search result, source or successful commit can
@@ -130,11 +134,16 @@ or the fetch budget run out after one source yielded a verified matching
 excerpt, the worker saves an **unverified single-source draft** at 50%
 coverage in the run's partition. Set `allow_partial = false` under
 `[learning]` and restart q-agent to require the configured source target.
-Search hits alone cannot produce a note. Status reports
-`draft: true` and `partial_source_recorded`, and chat recall and Markdown
-show the verification label. Other candidate URLs are retained in the
-draft's JSON as research leads. Claim drafting still applies its usual
-evidence rules. The manual single-source path supports
+Other candidate URLs are retained in the draft's JSON as research leads.
+
+If no source yields a matching excerpt, the worker still saves a **lead-only
+draft** at zero coverage when fetched pages or search candidates exist. It
+stores candidate URLs and any fetched pages without evidence, records no
+claim, and sets `draft: true`, `lead_only: true`, and
+`lead_only_recorded`. Status, chat recall, and Markdown label it
+"Lead only / unverified" so it can seed a later run without looking like
+verified material. Claim drafting still applies its usual evidence rules and
+never runs from a lead-only draft. The manual single-source path supports
 `learning work --summarize`.
 
 ## Apply publication and authority rules

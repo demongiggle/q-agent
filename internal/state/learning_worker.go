@@ -16,7 +16,7 @@ import (
 	"q-agent/internal/platform"
 )
 
-const learningDocumentLimit = 128 << 10
+const learningDocumentLimit = 512 << 10
 const researchFetchRequests = 2
 
 type LearningWorkerTransition struct {
@@ -33,6 +33,7 @@ type LearningWorkerResult struct {
 	StopReason    string                     `json:"stop_reason,omitempty"`
 	ResumeState   learning.RunState          `json:"resume_state,omitempty"`
 	Draft         bool                       `json:"draft,omitempty"`
+	LeadOnly      bool                       `json:"lead_only,omitempty"`
 	SummaryStatus string                     `json:"summary_status,omitempty"`
 	CoverageScore float64                    `json:"coverage_score"`
 	EvidenceIDs   []string                   `json:"evidence_ids,omitempty"`
@@ -86,6 +87,7 @@ func researchWorkerResult(record storedLearningRun) LearningWorkerResult {
 		result.SummaryStatus = cp.ResearchSummaryStatus
 		if run.State == learning.RunCompleted {
 			result.Draft = cp.ResearchDraft
+			result.LeadOnly = cp.ResearchLeadOnly
 			if cp.ResearchClaim != nil {
 				result.ClaimID = cp.ResearchClaim.ID
 				if cp.PublishedClaimID != "" {
@@ -221,7 +223,7 @@ func (c *LearningCoordinator) workResearch(ctx context.Context, cfg learning.Con
 		QuestionID: platform.WorkspaceKey(strings.ToLower(strings.Join(strings.Fields(question), " ")), 0),
 		Version:    1, Budget: cfg.PerQuestion, Subquestions: []string{question},
 		Steps: []string{"discover", "fetch", "select_excerpt", "record_source"}, AllowedSourceClasses: []string{"public"},
-		StopConditions: []string{"source_recorded", "independent_excerpts_recorded", "authority_source_recorded", "partial_source_recorded",
+		StopConditions: []string{"source_recorded", "independent_excerpts_recorded", "authority_source_recorded", "partial_source_recorded", "lead_only_recorded",
 			"no_qualified_source", "insufficient_independent_sources", "insufficient_claim_evidence", "budget_exhausted", "cancelled"},
 		EvidenceRequirements: cfg.ResearchRequirements(sourceTarget),
 	}
@@ -415,7 +417,9 @@ func (c *LearningCoordinator) workResearch(ctx context.Context, cfg learning.Con
 			run.State, run.StopReason = learning.RunCompleted, "source_recorded"
 			if sourceTarget == 2 {
 				run.StopReason = "independent_excerpts_recorded"
-				if cp.ResearchDraft {
+				if cp.ResearchLeadOnly {
+					run.StopReason = "lead_only_recorded"
+				} else if cp.ResearchDraft {
 					run.StopReason = "partial_source_recorded"
 				} else if len(cp.ResearchReferences) == 1 {
 					run.StopReason = "authority_source_recorded"
@@ -555,12 +559,17 @@ func (c *LearningCoordinator) commitResearch(ctx context.Context, cfg learning.C
 		return err
 	}
 	next := data.Snapshot
+	sources := researchNoteSources(cp, refs)
+	recordTime := c.now().UTC()
+	noteRecord := learning.Record{SchemaVersion: learning.SchemaVersion, CreatedAt: recordTime, UpdatedAt: recordTime}
+	if len(sources) != 0 {
+		noteRecord = sources[0].Record
+	}
 	note := learning.Note{
-		Record: refs[0].Source.Record, ID: run.ID, Title: plan.Goal, Revision: 1, BodyRef: "note:" + run.ID,
+		Record: noteRecord, ID: run.ID, Title: plan.Goal, Revision: 1, BodyRef: "note:" + run.ID,
 		Summary: "Public source retrieved. Relevance and factual claims have not been reviewed.",
 	}
-	for _, ref := range refs {
-		source := ref.Source
+	for _, source := range sources {
 		index := slices.IndexFunc(next.Sources, func(prior learning.Source) bool { return prior.ID == source.ID })
 		if index == -1 {
 			next.Sources = append(next.Sources, source)
@@ -578,6 +587,8 @@ func (c *LearningCoordinator) commitResearch(ctx context.Context, cfg learning.C
 			}
 		}
 		note.SourceIDs = append(note.SourceIDs, source.ID)
+	}
+	for _, ref := range refs {
 		if evidence := ref.Evidence; evidence != nil {
 			if !slices.ContainsFunc(next.Evidence, func(prior learning.Evidence) bool { return prior.ID == evidence.ID }) {
 				next.Evidence = append(next.Evidence, *evidence)
@@ -586,13 +597,20 @@ func (c *LearningCoordinator) commitResearch(ctx context.Context, cfg learning.C
 			note.Summary = "Public source retrieved with a matching excerpt. Factual claims have not been reviewed."
 		}
 	}
-	if cp.ResearchDraft {
+	if cp.ResearchLeadOnly {
+		note.Draft, note.LeadOnly, note.CoverageScore = true, true, 0
+		note.Summary = "No source yielded a matching excerpt. Candidate links are unverified research leads."
+		if slices.ContainsFunc(sources, func(source learning.Source) bool { return source.Truncated }) {
+			note.Summary += " One or more pages were read as a 512 KiB truncated prefix."
+		}
+	} else if cp.ResearchDraft {
 		note.Draft, note.CoverageScore = true, run.CoverageScore
 		note.Summary = "One source yielded a matching excerpt. This draft has not been independently cross-checked."
+	}
+	if cp.ResearchDraft {
 		for _, uri := range cp.ResearchCandidates {
-			if !slices.ContainsFunc(refs, func(ref learning.ResearchReference) bool { return ref.Source.CanonicalURI == uri }) &&
-				cfg.Permissions.ResearchURI(uri) && allow(uri) &&
-				!cfg.Permissions.Excludes(learning.ConversationTurn{Transcript: uri}) {
+			if !slices.ContainsFunc(sources, func(source learning.Source) bool { return source.CanonicalURI == uri }) &&
+				researchCandidateAllowed(cfg, allow, uri) {
 				note.CandidateURIs = append(note.CandidateURIs, uri)
 			}
 		}
@@ -642,16 +660,35 @@ func (c *LearningCoordinator) researchCitationAllowed(cfg learning.Config, allow
 		!run.Spent.Fits(cfg.PerRun) || !run.Spent.Fits(cfg.GlobalDaily) {
 		return false
 	}
+	now := c.now()
+	if cp.ResearchLeadOnly {
+		if cp.ResearchClaim != nil || cp.ResearchSummary != "" {
+			return false
+		}
+		for _, ref := range checkpointResearchReferences(cp) {
+			if !researchSourceAllowed(cfg, allow, ref.Source, now) {
+				return false
+			}
+		}
+		for _, source := range cp.ResearchLeadSources {
+			if !researchSourceAllowed(cfg, allow, source, now) {
+				return false
+			}
+		}
+		for _, uri := range cp.ResearchCandidates {
+			if !researchCandidateAllowed(cfg, allow, uri) {
+				return false
+			}
+		}
+		return true
+	}
 	refs := checkpointResearchReferences(cp)
 	if len(refs) == 0 {
 		return false
 	}
-	now := c.now()
 	for i, ref := range refs {
 		source := ref.Source
-		if !cfg.Permissions.ResearchURI(source.CanonicalURI) || !allow(source.CanonicalURI) ||
-			!allow(source.Title) || cfg.Permissions.Excludes(learning.ConversationTurn{Transcript: source.Title}) ||
-			!cfg.SourcePolicy.Accepts(source, now) {
+		if !researchSourceAllowed(cfg, allow, source, now) {
 			return false
 		}
 		evidence := ref.Evidence
@@ -672,9 +709,44 @@ func (c *LearningCoordinator) researchCitationAllowed(cfg learning.Config, allow
 
 func researchSourceRequirementMet(cfg learning.Config, plan learning.Plan, cp *learning.Checkpoint) bool {
 	if cp.ResearchDraft {
+		if cp.ResearchLeadOnly {
+			return canKeepResearchLeadOnly(cfg, plan, cp, cp.ResearchClaim != nil)
+		}
 		return canKeepResearchDraft(cfg, plan, cp, cp.ResearchClaim != nil)
 	}
 	return plan.EvidenceRequirements.HasRequiredSources(cp.ResearchReferences)
+}
+
+func researchSourceAllowed(cfg learning.Config, allow func(string) bool, source learning.Source, now time.Time) bool {
+	return cfg.Permissions.ResearchURI(source.CanonicalURI) && allow(source.CanonicalURI) &&
+		allow(source.Title) && !cfg.Permissions.Excludes(learning.ConversationTurn{Transcript: source.Title}) &&
+		cfg.SourcePolicy.Accepts(source, now)
+}
+
+func researchCandidateAllowed(cfg learning.Config, allow func(string) bool, uri string) bool {
+	return cfg.Permissions.ResearchURI(uri) && allow(uri) &&
+		!cfg.Permissions.Excludes(learning.ConversationTurn{Transcript: uri})
+}
+
+func researchNoteSources(cp *learning.Checkpoint, refs []learning.ResearchReference) []learning.Source {
+	var sources []learning.Source
+	seen := make(map[string]bool)
+	add := func(source learning.Source) {
+		if source.ID == "" || seen[source.ID] {
+			return
+		}
+		seen[source.ID] = true
+		sources = append(sources, source)
+	}
+	for _, ref := range refs {
+		add(ref.Source)
+	}
+	if cp.ResearchLeadOnly {
+		for _, source := range cp.ResearchLeadSources {
+			add(source)
+		}
+	}
+	return sources
 }
 
 func checkpointResearchReferences(cp *learning.Checkpoint) []learning.ResearchReference {

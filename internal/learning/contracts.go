@@ -63,6 +63,9 @@ type FetchedDocument struct {
 	Source    Source
 	MediaType string
 	Body      []byte
+	// Truncated reports that only the leading maxBytes of the response were
+	// retained. Locators still address the retained prefix.
+	Truncated bool
 }
 
 type DocumentFetcher interface {
