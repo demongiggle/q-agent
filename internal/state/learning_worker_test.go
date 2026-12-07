@@ -292,6 +292,15 @@ func TestLearningDocumentLimitMatchesQuestionBudget(t *testing.T) {
 	}
 }
 
+func TestResearchSourceAllowedChecksURIExclusions(t *testing.T) {
+	cfg := learning.DefaultConfig()
+	cfg.Permissions.ExcludedTerms = []string{"secret"}
+	source := learning.Source{CanonicalURI: "https://example.org/secret", Title: "Clean title"}
+	if researchSourceAllowed(cfg, func(string) bool { return true }, source, time.Now()) {
+		t.Fatal("excluded source URI was accepted")
+	}
+}
+
 func TestLearningWorkerAcceptsDocumentAboveOldLimit(t *testing.T) {
 	const uri = "https://example.org/large"
 	const quote = "This public question has a relevant paragraph."

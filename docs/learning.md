@@ -88,7 +88,8 @@ to retrieve the first eligible result. Source retrieval requires HTTPS on
 the standard port and public IPv4 (and obeys optional `allow_domains` and
 `block_domains`). It rejects redirects and query parameters, and reads at
 most the first 512 KiB of a document. Larger documents are truncated at a
-UTF-8 boundary and marked `truncated` in source metadata; the retained prefix
+UTF-8 boundary and marked `truncated` in source metadata and recall output;
+the retained prefix
 still supports `source-bytes-v1` offsets. Robots rules are evaluated per
 requested path with the usual longest-match precedence, so unrelated
 `Disallow` rules, `Crawl-delay` lines, and unknown extension directives do not

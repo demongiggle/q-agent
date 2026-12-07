@@ -719,6 +719,7 @@ func researchSourceRequirementMet(cfg learning.Config, plan learning.Plan, cp *l
 
 func researchSourceAllowed(cfg learning.Config, allow func(string) bool, source learning.Source, now time.Time) bool {
 	return cfg.Permissions.ResearchURI(source.CanonicalURI) && allow(source.CanonicalURI) &&
+		!cfg.Permissions.Excludes(learning.ConversationTurn{Transcript: source.CanonicalURI}) &&
 		allow(source.Title) && !cfg.Permissions.Excludes(learning.ConversationTurn{Transcript: source.Title}) &&
 		cfg.SourcePolicy.Accepts(source, now)
 }
