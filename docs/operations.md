@@ -153,6 +153,22 @@ and are rejected, never silently downgraded. Reasoning `summary` is omitted by
 default; effort and summary are independent. Models.dev is not used for
 `chatgpt` (see `model_meta.go`); the Codex `/models` catalog is authoritative.
 
+**ChatGPT prompt caching.** On the official Sign in with ChatGPT endpoint,
+q-agent sends a random `prompt_cache_key` per conversation to help route
+repeated prompts. A cache hit depends on the server and the matching prefix.
+Each task opens its own Responses WebSocket. When the model, tools, settings,
+instructions and prior items match exactly, the next tool step sends only
+new input items with `previous_response_id`. Each request still sends
+instructions and `store: false`. The socket and response ID expire with the
+task. Only the routing key persists alongside normal conversation history.
+
+If the server rejects a previous ID, q-agent retries with full input. If a
+proxy blocks the upgrade or the socket drops before the first response event,
+q-agent falls back to HTTP/SSE. Once streaming starts, an interrupted response
+fails without automatic replay. To force HTTP/SSE, set `transport = "http"`
+under `[chatgpt]` and restart the service. Custom endpoints always use HTTP/SSE
+without a routing key.
+
 For guided edits or scripts, use the [console guide](console.md)
 (`q-agent models`, `q-agent config`). Edits never restart the service.
 

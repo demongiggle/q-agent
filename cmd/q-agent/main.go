@@ -430,7 +430,7 @@ func configuredProviderFactory(c config.Config, providerKeys map[string]string, 
 			return nil, fmt.Errorf("provider %q is not configured", conversation.Provider)
 		}
 		if settings.Name == "chatgpt" {
-			p, err := llm.New(settings.Name, llm.Config{BaseURL: settings.BaseURL, ChatGPTOAuthPath: c.ChatGPT.OAuthPath, HTTP: httpClient})
+			p, err := llm.New(settings.Name, llm.Config{BaseURL: settings.BaseURL, ChatGPTOAuthPath: c.ChatGPT.OAuthPath, ChatGPTTransport: c.ChatGPT.Transport, HTTP: httpClient})
 			if err != nil {
 				return nil, err
 			}

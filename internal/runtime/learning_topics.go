@@ -81,6 +81,7 @@ func (r *Runtime) extractLearningTopics(ctx context.Context, route platform.Mess
 	if err != nil {
 		return nil, err
 	}
+	defer closeProvider(provider)
 	data, err := json.Marshal(exchanges)
 	if err != nil {
 		return nil, err

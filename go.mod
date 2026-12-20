@@ -3,6 +3,7 @@ module q-agent
 go 1.27
 
 require (
+	github.com/coder/websocket v1.8.13
 	github.com/creack/pty v1.1.24
 	github.com/google/jsonschema-go v0.4.3
 	github.com/modelcontextprotocol/go-sdk v1.8.0

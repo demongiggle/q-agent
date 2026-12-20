@@ -4,6 +4,7 @@ package runtime
 import (
 	"context"
 	"fmt"
+	"io"
 	"strings"
 	"sync"
 	"time"
@@ -26,6 +27,13 @@ type Workspaces interface {
 	Ensure(context.Context, platform.Message) (string, error)
 }
 type ProviderFactory func(state.Conversation) (llm.Provider, error)
+
+func closeProvider(p llm.Provider) {
+	if closer, ok := p.(io.Closer); ok {
+		_ = closer.Close()
+	}
+}
+
 type ToolFactory func(string) agent.Tools
 type Sink interface {
 	Typing(context.Context, platform.Message) error
@@ -172,6 +180,7 @@ func (r *Runtime) run(ctx context.Context, m platform.Message, runID string) boo
 			if err != nil {
 				runErr = err
 			} else {
+				defer closeProvider(provider)
 				if identity, ok := provider.(interface{ SessionIdentity() string }); ok {
 					conversation.Identity = identity.SessionIdentity()
 				}

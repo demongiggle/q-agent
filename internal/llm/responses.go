@@ -8,8 +8,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -127,11 +128,46 @@ func responsesMessage(role, text string, images []Image) map[string]any {
 	return map[string]any{"role": role, "content": content}
 }
 
+type responsesError struct {
+	Code    string `json:"code"`
+	Param   string `json:"param"`
+	Message string `json:"message"`
+}
+
+type responsesEvent struct {
+	Type        string          `json:"type"`
+	Status      int             `json:"status"`
+	Delta       string          `json:"delta"`
+	OutputIndex int             `json:"output_index"`
+	Item        json.RawMessage `json:"item"`
+	Response    struct {
+		ID     string            `json:"id"`
+		Output []json.RawMessage `json:"output"`
+		Usage  *struct {
+			InputTokens  int `json:"input_tokens"`
+			OutputTokens int `json:"output_tokens"`
+		} `json:"usage"`
+		Error *responsesError `json:"error"`
+	} `json:"response"`
+	Message string          `json:"message"`
+	Error   *responsesError `json:"error"`
+}
+
+// responsesStream assembles the same events from SSE lines and WebSocket frames.
+type responsesStream struct {
+	result   Message
+	usage    *Usage
+	output   []json.RawMessage
+	done     map[int]json.RawMessage
+	partials map[int]*responsesPartialCall
+}
+
+func newResponsesStream() *responsesStream {
+	return &responsesStream{result: Message{Role: "assistant"}, partials: make(map[int]*responsesPartialCall), done: make(map[int]json.RawMessage)}
+}
+
 func parseResponsesStream(reader io.Reader, onText StreamCallback) (Response, error) {
-	result := Message{Role: "assistant"}
-	var usage *Usage
-	var completedOutput []json.RawMessage
-	partials := map[int]*responsesPartialCall{}
+	stream := newResponsesStream()
 	scanner := bufio.NewScanner(reader)
 	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
 	for scanner.Scan() {
@@ -143,91 +179,97 @@ func parseResponsesStream(reader io.Reader, onText StreamCallback) (Response, er
 		if data == "" || data == "[DONE]" {
 			continue
 		}
-		var event struct {
-			Type        string `json:"type"`
-			Delta       string `json:"delta"`
-			OutputIndex int    `json:"output_index"`
-			Item        struct {
-				Type      string `json:"type"`
-				CallID    string `json:"call_id"`
-				Name      string `json:"name"`
-				Arguments string `json:"arguments"`
-			} `json:"item"`
-			Response struct {
-				Output []json.RawMessage `json:"output"`
-				Usage  *struct {
-					InputTokens  int `json:"input_tokens"`
-					OutputTokens int `json:"output_tokens"`
-				} `json:"usage"`
-				Error *struct {
-					Message string `json:"message"`
-				} `json:"error"`
-			} `json:"response"`
-			Message string `json:"message"`
-			Error   *struct {
-				Message string `json:"message"`
-			} `json:"error"`
-		}
+		var event responsesEvent
 		if err := json.Unmarshal([]byte(data), &event); err != nil {
 			return Response{}, fmt.Errorf("decode Responses stream: %w", err)
 		}
-		if event.Error != nil {
-			return Response{}, fmt.Errorf("Responses: %s", event.Error.Message)
-		}
-		if event.Type == "error" {
-			if event.Message == "" {
-				return Response{}, fmt.Errorf("Responses: stream error")
-			}
-			return Response{}, fmt.Errorf("Responses: %s", event.Message)
-		}
-		if event.Type == "response.failed" {
-			if event.Response.Error != nil && event.Response.Error.Message != "" {
-				return Response{}, fmt.Errorf("Responses: %s", event.Response.Error.Message)
-			}
-			return Response{}, fmt.Errorf("Responses: response failed")
-		}
-		switch event.Type {
-		case "response.output_text.delta":
-			result.Content += event.Delta
-			if onText != nil {
-				onText(StreamEvent{Kind: StreamOutput, Text: event.Delta})
-			}
-		case "response.reasoning_summary_text.delta":
-			result.Thinking += event.Delta
-			if onText != nil {
-				onText(StreamEvent{Kind: StreamThinking, Text: event.Delta})
-			}
-		case "response.output_item.added":
-			if event.Item.Type == "function_call" {
-				partials[event.OutputIndex] = &responsesPartialCall{id: event.Item.CallID, name: event.Item.Name, arguments: event.Item.Arguments}
-			}
-		case "response.function_call_arguments.delta":
-			part := partials[event.OutputIndex]
-			if part == nil {
-				part = &responsesPartialCall{}
-				partials[event.OutputIndex] = part
-			}
-			part.arguments += event.Delta
-		case "response.completed":
-			completedOutput = event.Response.Output
-			if event.Response.Usage != nil {
-				usage = &Usage{InputTokens: event.Response.Usage.InputTokens, OutputTokens: event.Response.Usage.OutputTokens}
-			}
+		if err := stream.apply(event, onText); err != nil {
+			return Response{}, err
 		}
 	}
 	if err := scanner.Err(); err != nil {
 		return Response{}, err
 	}
+	return stream.finish(), nil
+}
+
+func (s *responsesStream) apply(event responsesEvent, onText StreamCallback) error {
+	if event.Error != nil {
+		return fmt.Errorf("Responses: %s", event.Error.Message)
+	}
+	switch event.Type {
+	case "error":
+		if event.Message == "" {
+			return fmt.Errorf("Responses: stream error")
+		}
+		return fmt.Errorf("Responses: %s", event.Message)
+	case "response.failed", "response.incomplete":
+		if event.Response.Error != nil && event.Response.Error.Message != "" {
+			return fmt.Errorf("Responses: %s", event.Response.Error.Message)
+		}
+		return fmt.Errorf("Responses: %s", strings.Replace(event.Type, ".", " ", 1))
+	case "response.output_text.delta":
+		s.result.Content += event.Delta
+		if onText != nil {
+			onText(StreamEvent{Kind: StreamOutput, Text: event.Delta})
+		}
+	case "response.reasoning_summary_text.delta":
+		s.result.Thinking += event.Delta
+		if onText != nil {
+			onText(StreamEvent{Kind: StreamThinking, Text: event.Delta})
+		}
+	case "response.output_item.added":
+		var item struct {
+			Type      string `json:"type"`
+			CallID    string `json:"call_id"`
+			Name      string `json:"name"`
+			Arguments string `json:"arguments"`
+		}
+		if err := json.Unmarshal(event.Item, &item); err != nil {
+			return err
+		}
+		if item.Type == "function_call" {
+			s.partials[event.OutputIndex] = &responsesPartialCall{id: item.CallID, name: item.Name, arguments: item.Arguments}
+		}
+	case "response.output_item.done":
+		if len(event.Item) > 0 {
+			s.done[event.OutputIndex] = event.Item
+		}
+	case "response.function_call_arguments.delta":
+		part := s.partials[event.OutputIndex]
+		if part == nil {
+			part = &responsesPartialCall{}
+			s.partials[event.OutputIndex] = part
+		}
+		part.arguments += event.Delta
+	case "response.completed":
+		s.output = event.Response.Output
+		if len(s.output) == 0 {
+			// Never compact a sparse set of done events. Shifting an
+			// index can duplicate a tool call already assembled from deltas.
+			for i := range len(s.done) {
+				item, ok := s.done[i]
+				if !ok {
+					s.output = nil
+					break
+				}
+				s.output = append(s.output, item)
+			}
+		}
+		if u := event.Response.Usage; u != nil {
+			s.usage = &Usage{InputTokens: u.InputTokens, OutputTokens: u.OutputTokens}
+		}
+	}
+	return nil
+}
+
+func (s *responsesStream) finish() Response {
+	result, completedOutput, partials := s.result, s.output, s.partials
 	if len(completedOutput) > 0 {
 		result.ReasoningDetails, _ = json.Marshal(completedOutput)
 		responsesCompletedOutput(&result, completedOutput, partials)
 	}
-	indexes := make([]int, 0, len(partials))
-	for index := range partials {
-		indexes = append(indexes, index)
-	}
-	sort.Ints(indexes)
-	for _, index := range indexes {
+	for _, index := range slices.Sorted(maps.Keys(partials)) {
 		part := partials[index]
 		if part.name == "" {
 			continue
@@ -238,7 +280,7 @@ func parseResponsesStream(reader io.Reader, onText StreamCallback) (Response, er
 		}
 		result.ToolCalls = append(result.ToolCalls, ToolCall{ID: part.id, Name: part.name, Arguments: arguments})
 	}
-	return Response{Message: result, Usage: usage}, nil
+	return Response{Message: result, Usage: s.usage}
 }
 
 func responsesCompletedOutput(result *Message, output []json.RawMessage, partials map[int]*responsesPartialCall) {

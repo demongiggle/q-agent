@@ -35,6 +35,7 @@ type Config struct {
 // ext_agent_host_id (urn:uuid:...); empty means the default
 // ~/.config/q-agent/chatgpt-host-id. Neither field ever holds a secret itself.
 type ChatGPT struct {
+	Transport string `toml:"transport"`
 	OAuthPath string `toml:"oauth_path"`
 	HostPath  string `toml:"host_path"`
 }
@@ -165,6 +166,11 @@ func Load(path string) (Config, error) {
 			return c, fmt.Errorf("%w; %s", err, hint)
 		}
 		return c, err
+	}
+	switch c.ChatGPT.Transport {
+	case "", "http", "websocket":
+	default:
+		return c, fmt.Errorf("chatgpt.transport must be http or websocket")
 	}
 	dir := filepath.Dir(path)
 	if err := normalizeProviders(&c, dir); err != nil {

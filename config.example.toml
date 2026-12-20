@@ -53,6 +53,8 @@ thinking = ""
 # host_path persists the stable ext_agent_host_id; empty uses
 # ~/.config/q-agent/chatgpt-host-id. Sign out with `q-agent logout chatgpt`.
 # [chatgpt]
+# Official endpoint only. Set "http" to disable WebSocket continuation.
+# transport = "websocket"
 # oauth_path = "~/.config/q-agent/chatgpt-oauth.json"
 # host_path = "~/.config/q-agent/chatgpt-host-id"
 

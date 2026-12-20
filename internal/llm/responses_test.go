@@ -180,3 +180,15 @@ func TestResponsesStreamReturnsErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestResponsesSparseDoneDoesNotDuplicateToolCall(t *testing.T) {
+	stream := `data: {"type":"response.output_item.added","output_index":1,"item":{"type":"function_call","call_id":"c1","name":"read"}}
+data: {"type":"response.function_call_arguments.delta","output_index":1,"delta":"{}"}
+data: {"type":"response.output_item.done","output_index":1,"item":{"type":"function_call","call_id":"c1","name":"read","arguments":"{}"}}
+data: {"type":"response.completed","response":{"output":[]}}
+`
+	resp, err := parseResponsesStream(strings.NewReader(stream), nil)
+	if err != nil || len(resp.Message.ToolCalls) != 1 || len(resp.Message.ReasoningDetails) != 0 {
+		t.Fatalf("sparse output must use the original partial: %+v, %v", resp, err)
+	}
+}

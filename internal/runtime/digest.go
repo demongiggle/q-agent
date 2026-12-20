@@ -265,6 +265,10 @@ func (r *Runtime) digestChat(ctx context.Context, key string, rec state.ChatReco
 	providerName, model, thinking := r.Config.ResolveModelOverride(
 		r.Config.Memory.Override, selected.Provider, selected.Model, thinking)
 	provider, err := r.Providers(state.Conversation{Provider: providerName, Model: model})
+	if err != nil {
+		return err
+	}
+	defer closeProvider(provider)
 	var summaries []string
 	for _, transcript := range transcripts {
 		summary, err := r.distill(ctx, provider, model, thinking, transcript)
