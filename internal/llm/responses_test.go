@@ -180,3 +180,20 @@ func TestResponsesStreamReturnsErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestResponsesSSEIgnoresWebSocketSpecificHandling(t *testing.T) {
+	stream := `data: {"type":"response.output_text.delta","delta":"partial"}
+data: {"type":"response.incomplete"}
+`
+	resp, err := parseResponsesStream(strings.NewReader(stream), nil)
+	if err != nil || resp.Message.Content != "partial" {
+		t.Fatalf("incomplete SSE response: %+v, %v", resp, err)
+	}
+	stream = `data: {"type":"response.output_item.done","output_index":0,"item":{"type":"function_call","call_id":"c","name":"read","arguments":"{}"}}
+data: {"type":"response.completed","response":{"output":[]}}
+`
+	resp, err = parseResponsesStream(strings.NewReader(stream), nil)
+	if err != nil || len(resp.Message.ToolCalls) != 0 || len(resp.Message.ReasoningDetails) != 0 {
+		t.Fatalf("SSE unexpectedly replayed done items: %+v, %v", resp, err)
+	}
+}

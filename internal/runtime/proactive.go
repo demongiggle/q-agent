@@ -256,6 +256,7 @@ func (r *Runtime) proactiveChat(ctx context.Context, chat state.ChatRecordWithKe
 	if err != nil {
 		return fail("provider unavailable", err)
 	}
+	defer closeProvider(provider)
 	dec, err := r.decideProactive(ctx, provider, model, thinking, background.String())
 	if err != nil {
 		// Keep the short machine-generated reason (e.g. "empty decider

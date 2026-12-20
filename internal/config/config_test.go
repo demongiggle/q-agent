@@ -182,3 +182,18 @@ model = 'other'
 		}
 	}
 }
+
+func TestChatGPTTransport(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	for _, value := range []string{"http", "websocket", "unknown"} {
+		writeConfig(t, path, "[telegram]\nallowed_users=[1]\n[chatgpt]\ntransport='"+value+"'\n")
+		cfg, err := Load(path)
+		if value == "unknown" {
+			if err == nil || !strings.Contains(err.Error(), "chatgpt.transport") {
+				t.Fatalf("invalid transport: %v", err)
+			}
+		} else if err != nil || cfg.ChatGPT.Transport != value {
+			t.Fatalf("%s: %v", value, err)
+		}
+	}
+}

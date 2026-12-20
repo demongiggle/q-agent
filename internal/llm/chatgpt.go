@@ -3,7 +3,10 @@ package llm
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -24,6 +27,8 @@ type chatGPTProvider struct {
 	baseURL    string
 	tokensPath string
 	client     HTTPDoer
+	socket     *chatGPTSocket
+	cacheKey   string
 }
 
 func init() {
@@ -35,7 +40,32 @@ func newChatGPT(config Config) (Provider, error) {
 	if baseURL == "" {
 		baseURL = chatGPTBaseURL
 	}
-	return &chatGPTProvider{baseURL: baseURL, tokensPath: config.ChatGPTOAuthPath, client: httpClient(config)}, nil
+	p := &chatGPTProvider{baseURL: baseURL, tokensPath: config.ChatGPTOAuthPath, client: httpClient(config)}
+	if baseURL == chatGPTBaseURL {
+		var key [16]byte
+		rand.Read(key[:])
+		p.cacheKey = hex.EncodeToString(key[:])
+		// The runtime injects a pooled *http.Client. Respect its transport
+		// and never bypass a custom HTTPDoer by dialing separately.
+		if client, ok := p.client.(*http.Client); ok && config.ChatGPTTransport != "http" {
+			p.socket = &chatGPTSocket{client: client, url: baseURL + "/responses"}
+		}
+	}
+	return p, nil
+}
+
+// Only the random routing key survives the task, never the response ID.
+func (p *chatGPTProvider) SessionIdentity() string { return p.cacheKey }
+
+func (p *chatGPTProvider) RestoreSessionIdentity(id string) error {
+	if id == "" || p.baseURL != chatGPTBaseURL {
+		return nil
+	}
+	if key, err := hex.DecodeString(id); err != nil || len(key) != 16 {
+		return fmt.Errorf("invalid ChatGPT session identity")
+	}
+	p.cacheKey = id
+	return nil
 }
 
 // Name returns the registry name.
@@ -399,7 +429,22 @@ func (p *chatGPTProvider) capabilityForCreds(creds chatgptoauth.Tokens, model st
 }
 
 func (p *chatGPTProvider) doCodexWithCapability(ctx context.Context, input Request, creds chatgptoauth.Tokens, cap ThinkingCapability, onText StreamCallback) (Response, error) {
-	payload, err := json.Marshal(codexRequestBodyWithCapability(cap, input))
+	body := codexRequestBodyWithCapability(cap, input)
+	if p.cacheKey != "" {
+		body["prompt_cache_key"] = p.cacheKey
+	}
+	if p.socket != nil {
+		resp, err := p.socket.complete(ctx, creds.AccessToken, body, onText)
+		if ctx.Err() != nil {
+			return Response{}, ctx.Err()
+		}
+		return resp, err
+	}
+	return p.doCodexHTTP(ctx, body, creds.AccessToken, onText)
+}
+
+func (p *chatGPTProvider) doCodexHTTP(ctx context.Context, body map[string]any, token string, onText StreamCallback) (Response, error) {
+	payload, err := json.Marshal(body)
 	if err != nil {
 		return Response{}, err
 	}
@@ -408,7 +453,7 @@ func (p *chatGPTProvider) doCodexWithCapability(ctx context.Context, input Reque
 		return Response{}, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+creds.AccessToken)
+	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err := p.client.Do(req)
 	if err != nil {
 		return Response{}, err
@@ -416,6 +461,13 @@ func (p *chatGPTProvider) doCodexWithCapability(ctx context.Context, input Reque
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		if resp.StatusCode == http.StatusUnauthorized {
+			return Response{}, errUnauthorized
+		}
+		if resp.StatusCode == http.StatusBadRequest && body["prompt_cache_key"] != nil && bytes.Contains(data, []byte("prompt_cache_key")) {
+			delete(body, "prompt_cache_key")
+			return p.doCodexHTTP(ctx, body, token, onText)
+		}
 		return Response{}, fmt.Errorf("provider returned %s: %s", resp.Status, strings.TrimSpace(string(data)))
 	}
 	return parseResponsesStream(resp.Body, onText)
@@ -459,7 +511,7 @@ func (p *chatGPTProvider) Complete(ctx context.Context, input Request, onText St
 	if err == nil {
 		return resp, nil
 	}
-	if !isUnauthorized(err) {
+	if !errors.Is(err, errUnauthorized) {
 		return Response{}, err
 	}
 	fresh, err := chatgptoauth.RefreshAndSaveWithStale(ctx, p.client, p.tokensPath, creds.AccessToken)
@@ -473,14 +525,6 @@ func (p *chatGPTProvider) Complete(ctx context.Context, input Request, onText St
 		}
 	}
 	return p.doCodexWithCapability(ctx, input, fresh, freshCap, onText)
-}
-
-func isUnauthorized(err error) bool {
-	if err == nil {
-		return false
-	}
-	msg := err.Error()
-	return strings.Contains(msg, " 401") || strings.Contains(msg, "401 Unauthorized")
 }
 
 // ThinkingCapability resolves per-model levels from the scoped
