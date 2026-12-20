@@ -181,14 +181,19 @@ func TestResponsesStreamReturnsErrors(t *testing.T) {
 	}
 }
 
-func TestResponsesSparseDoneDoesNotDuplicateToolCall(t *testing.T) {
-	stream := `data: {"type":"response.output_item.added","output_index":1,"item":{"type":"function_call","call_id":"c1","name":"read"}}
-data: {"type":"response.function_call_arguments.delta","output_index":1,"delta":"{}"}
-data: {"type":"response.output_item.done","output_index":1,"item":{"type":"function_call","call_id":"c1","name":"read","arguments":"{}"}}
-data: {"type":"response.completed","response":{"output":[]}}
+func TestResponsesSSEIgnoresWebSocketSpecificHandling(t *testing.T) {
+	stream := `data: {"type":"response.output_text.delta","delta":"partial"}
+data: {"type":"response.incomplete"}
 `
 	resp, err := parseResponsesStream(strings.NewReader(stream), nil)
-	if err != nil || len(resp.Message.ToolCalls) != 1 || len(resp.Message.ReasoningDetails) != 0 {
-		t.Fatalf("sparse output must use the original partial: %+v, %v", resp, err)
+	if err != nil || resp.Message.Content != "partial" {
+		t.Fatalf("incomplete SSE response: %+v, %v", resp, err)
+	}
+	stream = `data: {"type":"response.output_item.done","output_index":0,"item":{"type":"function_call","call_id":"c","name":"read","arguments":"{}"}}
+data: {"type":"response.completed","response":{"output":[]}}
+`
+	resp, err = parseResponsesStream(strings.NewReader(stream), nil)
+	if err != nil || len(resp.Message.ToolCalls) != 0 || len(resp.Message.ReasoningDetails) != 0 {
+		t.Fatalf("SSE unexpectedly replayed done items: %+v, %v", resp, err)
 	}
 }

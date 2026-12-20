@@ -3,7 +3,6 @@ package llm
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -65,7 +64,7 @@ type testFrame struct {
 	Input        []json.RawMessage `json:"input"`
 }
 
-// Exercise the real handshake, frames, and SSE fallback with local endpoints.
+// Exercise the real handshake and frames with local endpoints.
 func localChatGPT(t *testing.T, handler http.HandlerFunc) *chatGPTProvider {
 	t.Helper()
 	server := httptest.NewServer(handler)
@@ -97,7 +96,6 @@ func TestChatGPTToolContinuation(t *testing.T) {
 		connections.Add(1)
 		for _, events := range [][]string{
 			{wsToolDone, wsCompleted},
-			{`{"type":"error","error":{"code":"previous_response_not_found"}}`},
 			{`{"type":"response.output_text.delta","delta":"ok"}`, wsCompleted},
 		} {
 			_, raw, err := conn.Read(r.Context())
@@ -133,7 +131,7 @@ func TestChatGPTToolContinuation(t *testing.T) {
 	if err != nil || text != "ok" || connections.Load() != 1 {
 		t.Fatalf("text=%q, connections=%d, err=%v", text, connections.Load(), err)
 	}
-	for i, want := range []int{1, 1, 3} {
+	for i, want := range []int{1, 1} {
 		f := <-frames
 		if f.Type != "response.create" || f.Instructions != "rules" || f.Key != p.cacheKey || f.Store == nil || *f.Store || f.Stream != nil || len(f.Input) != want {
 			t.Fatalf("frame %d: %+v", i, f)
@@ -177,29 +175,18 @@ func TestChatGPTPrefixRequiresStrictExtension(t *testing.T) {
 	}
 }
 
-func TestChatGPTFallbackBoundary(t *testing.T) {
-	for _, mode := range []string{"dial", "drop", "limit", "partial", "unauthorized", "cache-rejected"} {
+func TestChatGPTWebSocketNeverReplays(t *testing.T) {
+	for _, mode := range []string{"dial", "drop", "limit", "partial", "unauthorized", "cache-rejected", "stale", "incomplete", "busy"} {
 		t.Run(mode, func(t *testing.T) {
-			var posts atomic.Int32
+			var requests atomic.Int32
 			p := localChatGPT(t, func(w http.ResponseWriter, r *http.Request) {
-				if r.Method == http.MethodPost {
-					n := posts.Add(1)
-					var f testFrame
-					if err := json.NewDecoder(r.Body).Decode(&f); err != nil || f.Stream == nil || !*f.Stream || f.Previous != "" || len(f.Input) != 1 {
-						t.Error("invalid HTTP fallback")
-					}
-					if mode == "cache-rejected" && n == 1 {
-						http.Error(w, "unsupported prompt_cache_key", 400)
-						return
-					}
-					if (n == 1) != (f.Key != "") {
-						t.Error("wrong cache key fallback")
-					}
-					fmt.Fprintln(w, "data: "+wsCompleted)
+				if requests.Add(1) > 1 || r.Method != http.MethodGet {
+					t.Error("unexpected retry or HTTP fallback")
+					http.Error(w, "unexpected", 500)
 					return
 				}
-				if mode == "dial" || mode == "cache-rejected" {
-					http.Error(w, "no upgrade", 403)
+				if mode == "dial" {
+					http.Error(w, "blocked", 403)
 					return
 				}
 				if mode == "unauthorized" {
@@ -216,34 +203,59 @@ func TestChatGPTFallbackBoundary(t *testing.T) {
 					t.Error(err)
 					return
 				}
+				if mode == "stale" {
+					for _, event := range []string{wsToolDone, wsCompleted} {
+						conn.Write(r.Context(), websocket.MessageText, []byte(event))
+					}
+					_, raw, err := conn.Read(r.Context())
+					if err != nil || !strings.Contains(string(raw), `"previous_response_id":"r1"`) {
+						t.Error("expected continuation")
+						return
+					}
+				}
+				if mode == "drop" {
+					return
+				}
 				for _, event := range map[string][]string{
-					"limit":   {`{"type":"error","error":{"code":"websocket_connection_limit_reached"}}`},
-					"partial": {`{"type":"response.output_text.delta","delta":"one"}`, `{"type":"error","status":401,"error":{"message":"401 Unauthorized"}}`},
+					"limit":          {`{"type":"error","error":{"code":"websocket_connection_limit_reached"}}`},
+					"partial":        {`{"type":"response.output_text.delta","delta":"one"}`, `{"type":"error","status":401,"error":{"message":"401 Unauthorized"}}`},
+					"stale":          {`{"type":"error","error":{"code":"previous_response_not_found"}}`},
+					"incomplete":     {`{"type":"response.incomplete"}`},
+					"cache-rejected": {`{"type":"error","error":{"param":"prompt_cache_key","message":"unsupported"}}`},
 				}[mode] {
 					conn.Write(r.Context(), websocket.MessageText, []byte(event))
 				}
+				if _, _, err := conn.Read(r.Context()); err == nil {
+					t.Error("frame replayed after failure")
+				}
 			})
-			var text string
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			_, err := p.doCodex(ctx, Request{Model: "m", Messages: []Message{{Role: "user", Content: "hi"}}}, chatgptoauth.Tokens{AccessToken: "access"}, func(e StreamEvent) { text += e.Text })
-			switch mode {
-			case "partial":
-				if text != "one" || err == nil || err == errUnauthorized || posts.Load() != 0 {
-					t.Fatalf("replayed partial stream %q: %v", text, err)
+			creds := chatgptoauth.Tokens{AccessToken: "access"}
+			req := Request{Model: "m", Messages: []Message{{Role: "user", Content: "hi"}}}
+			want := int32(1)
+			if mode == "busy" {
+				p.socket.mu.Lock()
+				defer p.socket.mu.Unlock()
+				want = 0
+			}
+			if mode == "stale" {
+				resp, err := p.doCodex(ctx, req, creds, nil)
+				if err != nil {
+					t.Fatal(err)
 				}
-			case "unauthorized":
-				if err != errUnauthorized || posts.Load() != 0 {
-					t.Fatalf("lost handshake 401: %v", err)
-				}
-			default:
-				want := int32(1)
-				if mode == "cache-rejected" {
-					want = 2
-				}
-				if err != nil || posts.Load() != want {
-					t.Fatalf("posts=%d err=%v", posts.Load(), err)
-				}
+				req.Messages = append(req.Messages, resp.Message, Message{Role: "tool", ToolCallID: "c1", Content: "contents"})
+			}
+			var text string
+			_, err := p.doCodex(ctx, req, creds, func(e StreamEvent) { text += e.Text })
+			if err == nil || ctx.Err() != nil || requests.Load() != want || (err == errUnauthorized) != (mode == "unauthorized") || p.socket.conn != nil || p.socket.previous.id != "" {
+				t.Fatalf("requests=%d err=%v", requests.Load(), err)
+			}
+			if mode == "partial" && text != "one" {
+				t.Fatalf("partial stream %q", text)
+			}
+			if mode == "stale" && !strings.Contains(err.Error(), "previous_response_not_found") {
+				t.Fatal(err)
 			}
 		})
 	}
@@ -298,5 +310,27 @@ func TestChatGPTConnectionRotation(t *testing.T) {
 	p.Close()
 	if connections.Load() != 4 || p.socket.conn != nil || p.socket.previous.id != "" {
 		t.Fatal("connection or prefix survived close")
+	}
+}
+
+func TestChatGPTWSSparseDoneDoesNotDuplicateToolCall(t *testing.T) {
+	stream := `{"type":"response.output_item.added","output_index":1,"item":{"type":"function_call","call_id":"c1","name":"read"}}
+{"type":"response.function_call_arguments.delta","output_index":1,"delta":"{}"}
+{"type":"response.output_item.done","output_index":1,"item":{"type":"function_call","call_id":"c1","name":"read","arguments":"{}"}}
+{"type":"response.completed","response":{"output":[]}}
+`
+	parser := newChatGPTWSStream()
+	for _, line := range strings.Split(strings.TrimSpace(stream), "\n") {
+		var event chatGPTWSEvent
+		if err := json.Unmarshal([]byte(line), &event); err != nil {
+			t.Fatal(err)
+		}
+		if err := parser.apply(event, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	resp := parser.finish()
+	if len(resp.Message.ToolCalls) != 1 || len(resp.Message.ReasoningDetails) != 0 {
+		t.Fatalf("sparse output must use the original partial: %+v", resp)
 	}
 }

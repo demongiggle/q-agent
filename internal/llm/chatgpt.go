@@ -438,9 +438,7 @@ func (p *chatGPTProvider) doCodexWithCapability(ctx context.Context, input Reque
 		if ctx.Err() != nil {
 			return Response{}, ctx.Err()
 		}
-		if !errors.Is(err, errUseHTTP) {
-			return resp, err
-		}
+		return resp, err
 	}
 	return p.doCodexHTTP(ctx, body, creds.AccessToken, onText)
 }

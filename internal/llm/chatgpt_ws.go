@@ -19,13 +19,13 @@ import (
 // Each runtime task owns a provider. Never share a response ID across
 // connections, even when the next task restores the same prompt cache key.
 type chatGPTSocket struct {
-	mu                           sync.Mutex
-	client                       *http.Client
-	url                          string
-	conn                         *websocket.Conn
-	tokenHash                    [32]byte
-	opened, lastUsed, retryAfter time.Time
-	previous                     responsePrefix
+	mu               sync.Mutex
+	client           *http.Client
+	url              string
+	conn             *websocket.Conn
+	tokenHash        [32]byte
+	opened, lastUsed time.Time
+	previous         responsePrefix
 }
 
 type responsePrefix struct {
@@ -34,7 +34,6 @@ type responsePrefix struct {
 	digest []byte
 }
 
-var errUseHTTP = errors.New("ChatGPT WebSocket unavailable")
 var errUnauthorized = errors.New("ChatGPT returned 401 Unauthorized")
 
 func (p *chatGPTProvider) Close() error {
@@ -62,9 +61,6 @@ func (s *chatGPTSocket) connect(ctx context.Context, token string) error {
 	if s.conn != nil {
 		return nil
 	}
-	if time.Now().Before(s.retryAfter) {
-		return errUseHTTP
-	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	conn, resp, err := websocket.Dial(ctx, s.url, &websocket.DialOptions{
@@ -75,8 +71,7 @@ func (s *chatGPTSocket) connect(ctx context.Context, token string) error {
 		if resp != nil && resp.StatusCode == http.StatusUnauthorized {
 			return errUnauthorized
 		}
-		s.retryAfter = time.Now().Add(30 * time.Second)
-		return errUseHTTP
+		return fmt.Errorf("connect ChatGPT WebSocket: %w", err)
 	}
 	conn.SetReadLimit(64 << 20)
 	s.conn, s.tokenHash, s.opened = conn, key, time.Now()
@@ -111,9 +106,9 @@ func (prev responsePrefix) frame(body map[string]any) (map[string]any, hash.Hash
 }
 
 func (s *chatGPTSocket) complete(ctx context.Context, token string, body map[string]any, onText StreamCallback) (Response, error) {
-	// Concurrent callers can always use the independent full HTTP path.
+
 	if !s.mu.TryLock() {
-		return Response{}, errUseHTTP
+		return Response{}, errors.New("ChatGPT WebSocket busy")
 	}
 	defer s.mu.Unlock()
 	if err := s.connect(ctx, token); err != nil {
@@ -124,89 +119,54 @@ func (s *chatGPTSocket) complete(ctx context.Context, token string, body map[str
 		return Response{}, err
 	}
 	s.previous = responsePrefix{}
-	for {
-		event, stream, started, err := s.exchange(ctx, frame, onText)
-		if err == nil {
-			s.lastUsed = time.Now()
-			if event.Response.ID != "" && len(stream.output) > 0 {
-				enc := json.NewEncoder(h)
-				for _, item := range stream.output {
-					if err := enc.Encode(item); err != nil {
-						return Response{}, err
-					}
-				}
-				s.previous = responsePrefix{event.Response.ID, len(body["input"].([]any)) + len(stream.output), h.Sum(nil)}
-			}
-			return stream.finish(), nil
-		}
-		// Only an explicit rejection before any response events is safe
-		// to replay. A stale ID gets one full frame on this connection.
-		if !started && event.Type == "error" && event.Error != nil && frame["previous_response_id"] != nil &&
-			(event.Error.Code == "previous_response_not_found" || event.Error.Param == "previous_response_id") {
-			delete(frame, "previous_response_id")
-			frame["input"] = body["input"]
-			continue
-		}
+	// A write or read failure cannot prove that inference did not start.
+	// Never resubmit a frame, even if the socket closed before any output.
+	id, stream, err := s.exchange(ctx, frame, onText)
+	if err != nil {
 		s.reset()
-		if ctx.Err() != nil {
-			return Response{}, ctx.Err()
-		}
-		if !started && event.Type == "error" {
-			if event.Status == http.StatusUnauthorized {
-				return Response{}, errUnauthorized
-			}
-			if event.Error != nil && event.Error.Param == "prompt_cache_key" {
-				delete(body, "prompt_cache_key")
-				return Response{}, errUseHTTP
-			}
-			if event.Error != nil && event.Error.Code == "websocket_connection_limit_reached" {
-				return Response{}, errUseHTTP
-			}
-		}
 		return Response{}, err
 	}
+	s.lastUsed = time.Now()
+	if id != "" && len(stream.output) > 0 {
+		enc := json.NewEncoder(h)
+		for _, item := range stream.output {
+			if err := enc.Encode(item); err != nil {
+				return Response{}, err
+			}
+		}
+		s.previous = responsePrefix{id, len(body["input"].([]any)) + len(stream.output), h.Sum(nil)}
+	}
+	return stream.finish(), nil
 }
 
-// exchange reads exactly one response. Transport failures before the first
-// event can fall back to SSE. Never replay a partially consumed stream.
-func (s *chatGPTSocket) exchange(ctx context.Context, frame map[string]any, onText StreamCallback) (responsesEvent, *responsesStream, bool, error) {
-	var event responsesEvent
+func (s *chatGPTSocket) exchange(ctx context.Context, frame map[string]any, onText StreamCallback) (string, *chatGPTWSStream, error) {
 	data, err := json.Marshal(frame)
 	if err != nil {
-		return event, nil, false, err
+		return "", nil, err
 	}
 	writeCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	err = s.conn.Write(writeCtx, websocket.MessageText, data)
 	cancel()
 	if err != nil {
-		return event, nil, false, errUseHTTP
+		return "", nil, fmt.Errorf("write ChatGPT WebSocket: %w", err)
 	}
-	stream := newResponsesStream()
-	started := false
+	stream := newChatGPTWSStream()
 	for {
 		readCtx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 		_, raw, err := s.conn.Read(readCtx)
 		cancel()
 		if err != nil {
-			if !started {
-				err = errUseHTTP
-			}
-			return responsesEvent{}, nil, started, err
+			return "", nil, fmt.Errorf("read ChatGPT WebSocket: %w", err)
 		}
-		event = responsesEvent{}
+		var event chatGPTWSEvent
 		if err := json.Unmarshal(raw, &event); err != nil {
-			return responsesEvent{}, nil, started, fmt.Errorf("decode Responses frame: %w", err)
-		}
-		switch event.Type {
-		case "codex.response.metadata", "response.metadata", "responsesapi.websocket_timing":
-			continue
+			return "", nil, fmt.Errorf("decode Responses frame: %w", err)
 		}
 		if err := stream.apply(event, onText); err != nil {
-			return event, nil, started, err
+			return "", nil, err
 		}
 		if event.Type == "response.completed" {
-			return event, stream, true, nil
+			return event.Response.ID, stream, nil
 		}
-		started = true
 	}
 }

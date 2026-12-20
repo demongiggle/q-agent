@@ -162,10 +162,10 @@ new input items with `previous_response_id`. Each request still sends
 instructions and `store: false`. The socket and response ID expire with the
 task. Only the routing key persists alongside normal conversation history.
 
-If the server rejects a previous ID, q-agent retries with full input. If a
-proxy blocks the upgrade or the socket drops before the first response event,
-q-agent falls back to HTTP/SSE. Once streaming starts, an interrupted response
-fails without automatic replay. To force HTTP/SSE, set `transport = "http"`
+A WebSocket failure ends the request, including when the server rejects a
+previous ID. q-agent never resends a failed frame or switches to HTTP
+automatically. A 401 during the initial handshake can refresh credentials
+once before any prompt is sent. To force HTTP/SSE, set `transport = "http"`
 under `[chatgpt]` and restart the service. Custom endpoints always use HTTP/SSE
 without a routing key.
 
