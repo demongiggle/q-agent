@@ -9,6 +9,7 @@ import (
 // Message is the normalized adapter boundary. IDs preserve their platform value.
 type Message struct {
 	// Input-only: never persist Telegram file IDs or binary image data in routes.
+	HasUploads   bool        `json:"-"` // Retained after download clears PhotoIDs and Files.
 	PhotoIDs     []string    `json:"-"`
 	Images       []llm.Image `json:"-"`
 	Files        []File      `json:"-"`

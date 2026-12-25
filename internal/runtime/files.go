@@ -189,6 +189,7 @@ func (r *Runtime) saveFiles(ctx context.Context, m *platform.Message) error {
 		r.logf("[TELEGRAM] File saved | update=%d name=%q bytes=%d", m.UpdateID, base, len(data))
 	}
 	m.Files = nil
+	m.HasUploads = true
 	m.Text += "\n\n[Uploaded file(s) saved to " + strings.Join(saved, ", ") + ". Files persist in this chat's workspace for ~24h before the daily cleanup; reference them as inbox/<name> or /workspace/inbox/<name>.]"
 	return nil
 }
@@ -245,6 +246,7 @@ func (r *Runtime) savePhotos(ctx context.Context, m *platform.Message) error {
 		r.logf("[TELEGRAM] Photo saved | update=%d name=%q bytes=%d", m.UpdateID, base, len(image.Data))
 	}
 	m.PhotoIDs = nil
+	m.HasUploads = true
 	m.Text += "\n\n[Uploaded image(s) saved to " + strings.Join(saved, ", ") + ". Files persist in this chat's workspace for ~24h before the daily cleanup; reference them as inbox/<name> or /workspace/inbox/<name>.]"
 	return nil
 }

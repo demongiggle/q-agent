@@ -360,7 +360,11 @@ public runs remain available through the local CLI. Set
 make those existing public notes visible in Telegram again.
 Use `--chat-id ID` with `learning recall`, `learning note`, or
 `learning digest` to read a chat's partition from the CLI.
-The active chat provider receives up to two matching notes as untrusted
+Messages with photos or files skip automatic research recall so that upload
+notices and filenames cannot trigger unrelated notes or disable file tools.
+Users can still ask the agent to look up research with `learning_recall`.
+
+For text messages, the active chat provider receives up to two matching notes as untrusted
 prior research, with instructions to cite the supplied URLs and dates
 and distinguish prior research from dialogue memory and live checks.
 A response that uses those notes runs without executable tools. The model

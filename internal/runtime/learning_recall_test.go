@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"q-agent/internal/learning"
+	"q-agent/internal/platform"
 	"q-agent/internal/state"
 )
 
@@ -42,7 +43,7 @@ func TestLearningRecallInInteractiveChat(t *testing.T) {
 	}
 	claim := learning.Claim{Record: record, ID: rand.Text(), Subject: "藤原氏", Predicate: "參與", Object: "關白制度",
 		Revision: 1, RevisedAt: now, Status: "unresolved", Evidence: []learning.EvidenceLink{{EvidenceID: evidence.ID, Relation: "refutes"}}}
-	note := learning.Note{Record: record, ID: rand.Text(), Title: "關白制度", Summary: "整理古文書。",
+	note := learning.Note{Record: record, ID: rand.Text(), Title: "關白制度", Summary: "整理古文書。Daily records.",
 		SourceIDs: []string{source.ID}, EvidenceIDs: []string{evidence.ID}, ClaimIDs: []string{claim.ID}, TopicIDs: []string{"regency"}, Revision: 1}
 	snapshot := learning.KnowledgeSnapshot{
 		Version: 1, Sources: []learning.Source{source}, Evidence: []learning.Evidence{*evidence},
@@ -137,6 +138,41 @@ func TestLearningRecallInInteractiveChat(t *testing.T) {
 		}
 		if i > 0 && hits != 0 {
 			t.Fatalf("unexpected research context in chat request %d", i)
+		}
+	}
+	// The generated inbox notice contains "daily", which matches the note's
+	// summary even though the user only asked about a weather map.
+	photoWorkspace(t, r)
+	photo := input(10, 1, 0, 1, "幫我看這張天氣圖")
+	photo.PhotoIDs = []string{"photo"}
+	file := input(11, 1, 0, 1, "請整理這份文件")
+	file.Files = []platform.File{{FileID: "file", Name: "regency.txt"}}
+	for _, upload := range []platform.Message{photo, file} {
+		if len(upload.PhotoIDs) > 0 {
+			r.Sink = &photoSink{}
+		} else {
+			r.Sink = &fileSink{files: map[string][]byte{"data": []byte("forecast")}}
+		}
+		before := len(provider.requests)
+		if err := r.Handle(ctx, upload); err != nil {
+			t.Fatal(err)
+		}
+		r.Wait()
+		if len(provider.requests) != before+1 {
+			t.Fatalf("missing upload request %d", upload.UpdateID)
+		}
+		req := provider.requests[before]
+		last := req.Messages[len(req.Messages)-1]
+		if !strings.Contains(last.Content, "inbox/") || len(last.Images) != len(upload.PhotoIDs) {
+			t.Fatal("lost attachment context")
+		}
+		for _, msg := range req.Messages {
+			if msg.Origin == priorResearchOrigin {
+				t.Errorf("upload %d injected unrelated research", upload.UpdateID)
+			}
+		}
+		if !hasTool(req.Tools, learningRecallName) {
+			t.Errorf("upload %d lost explicit recall tool", upload.UpdateID)
 		}
 	}
 	auditDir := filepath.Join(dir, "audit")
