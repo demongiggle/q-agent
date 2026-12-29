@@ -13,12 +13,15 @@ import (
 	"q-agent/internal/trust"
 	"strings"
 	"sync"
+	"time"
 )
 
 const MaxPairs = 12
 const MaxHistoryBytes = 32 << 10
 
 type Pair struct {
+	// InteractiveAt dates successful user tasks independently of memory and learning.
+	InteractiveAt time.Time `json:"interactive_at,omitzero"`
 	// Learning is only stamped on completed interactive exchanges with memory enabled.
 	Learning    *ExchangeOrigin `json:"learning_origin,omitempty"`
 	Interrupted bool            `json:"interrupted,omitempty"`

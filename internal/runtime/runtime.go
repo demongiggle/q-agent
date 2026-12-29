@@ -270,11 +270,14 @@ func (r *Runtime) run(ctx context.Context, m platform.Message, runID string) boo
 					if err == nil {
 						r.auditResearchRecall(ctx, m, recall)
 						r.logf("[RUN] Agent result received | update=%d elapsed=%s steps=%d tool_calls=%d", m.UpdateID, time.Since(runStart).Truncate(time.Millisecond), result.ModelSteps, result.ToolCalls)
-						conversation.Pairs = append(conversation.Pairs, state.Pair{User: m.Text, Answer: answer, Steers: result.Steers})
+						pair := state.Pair{User: m.Text, Answer: answer, Steers: result.Steers}
 						sourceID := fmt.Sprintf("update:%s:%d", m.Platform, m.UpdateID)
 						if runID != "" {
 							sourceID = "schedule:" + runID
+						} else {
+							pair.InteractiveAt = runStart.UTC()
 						}
+						conversation.Pairs = append(conversation.Pairs, pair)
 						if r.Config.Memory.Enabled {
 							err = r.Store.CommitExchange(m, sourceID, conversation, time.Now())
 						} else {

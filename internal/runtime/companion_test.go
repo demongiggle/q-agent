@@ -41,7 +41,7 @@ func companionFixture(t *testing.T) (*Runtime, *companionProvider, state.ChatRec
 	r.Providers = func(state.Conversation) (llm.Provider, error) { return p, nil }
 	m := input(1, 1, 0, 1, "I've been preparing for an interview")
 	must(t, r.Store.RecordChat(m, time.Now().Add(-2*time.Hour)))
-	must(t, r.Store.Save(m.ConversationKey(), state.Conversation{Pairs: []state.Pair{{User: m.Text, Answer: "Take it one step at a time."}}}))
+	must(t, r.Store.Save(m.ConversationKey(), state.Conversation{Pairs: []state.Pair{{InteractiveAt: now.Add(-2 * time.Hour), User: m.Text, Answer: "Take it one step at a time."}}}))
 	chats, err := r.Store.ListChats()
 	must(t, err)
 	return r, p, chats[0]
@@ -248,7 +248,7 @@ func TestCompanionNoRepeatAfterCooldown(t *testing.T) {
 		t.Fatal("unchanged history triggered another model request")
 	}
 	m := chat.WorkspaceRoute()
-	must(t, r.Store.Save(m.ConversationKey(), state.Conversation{Pairs: []state.Pair{{User: "More preparation today", Answer: "Sounds good"}}}))
+	must(t, r.Store.Save(m.ConversationKey(), state.Conversation{Pairs: []state.Pair{{InteractiveAt: time.Now(), User: "More preparation today", Answer: "Sounds good"}}}))
 	must(t, r.proactiveChat(context.Background(), chat))
 	if len(p.requests) != 2 {
 		t.Fatal("new history did not reach model")
@@ -284,5 +284,40 @@ func TestCompanionDiagnosticsTimezoneAndIsolation(t *testing.T) {
 	}
 	if !utf8.ValidString(truncateUTF8(strings.Repeat("陪伴", 3000), 6000)) {
 		t.Fatal("invalid UTF-8 cap")
+	}
+}
+
+func TestCompanionRequiresFreshHumanContext(t *testing.T) {
+	r, p, chat := companionFixture(t)
+	m := chat.WorkspaceRoute()
+	now := time.Now()
+	r.Config.Proactive.RecentWindow = "3h"
+	_, err := r.Store.AppendMemory(chat.Key, "2020-01-01", "ancient memory", 8192)
+	must(t, err)
+	conv := state.Conversation{Pairs: []state.Pair{
+		{User: "undated"},
+		{User: "expired", InteractiveAt: now.Add(-4 * time.Hour)},
+		{User: "future", InteractiveAt: now.Add(time.Hour)},
+		{User: "failed", InteractiveAt: now.Add(-2 * time.Hour), Interrupted: true},
+	}}
+	must(t, r.Store.Save(m.ConversationKey(), conv))
+	must(t, r.proactiveChat(context.Background(), chat))
+	if len(p.requests) != 0 {
+		t.Fatal("stale history triggered a model call")
+	}
+	conv.Pairs = append(conv.Pairs, state.Pair{Learning: &state.ExchangeOrigin{At: now.Add(-2 * time.Hour)}, User: "walk in park", Answer: "ancient reply"})
+	must(t, r.Store.Save(m.ConversationKey(), conv))
+	must(t, r.proactiveChat(context.Background(), chat))
+	if len(p.requests) != 1 {
+		t.Fatal("missing recent context")
+	}
+	body := p.requests[0].Messages[1].Content
+	if !strings.Contains(body, "walk in park") {
+		t.Fatal(body)
+	}
+	for _, old := range []string{"ancient", "expired", "undated", "future", "failed"} {
+		if strings.Contains(body, old) {
+			t.Fatalf("leaked %q in %q", old, body)
+		}
 	}
 }

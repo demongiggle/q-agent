@@ -72,7 +72,7 @@ func TestProactiveInputIncludesRecentAndConsumes(t *testing.T) {
 	if chat.Key == "" {
 		t.Fatal("tap-only chat missing")
 	}
-	input, ok := r.buildProactiveInput(chat)
+	input, ok := r.buildProactiveInput(chat, now.Add(-r.recentWindow()), now)
 	if !ok || !strings.Contains(input, "deployment at 3pm") || !strings.Contains(input, "Live chat") {
 		t.Fatalf("recent missing: %q %v", input, ok)
 	}

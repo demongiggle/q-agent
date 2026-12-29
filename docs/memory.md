@@ -290,8 +290,8 @@ model knows it may contain noise:
 Long-term memory for this chat (distilled nightly, newest last):
 - [2026-11-08][preference][!4] prefers oolong tea in the afternoon
 - [2026-11-08][project] deploy on 10.0.0.5, release v0.1.22
-Unconsolidated notes from today (not yet digested, may contain noise):
-- [pending 14:32] you: ... / bot: ...
+Unconsolidated notes (not yet digested, may contain noise):
+- [pending 2026-11-08T14:32:00Z] you: ... / bot: ...
 ```
 
 Only the **2 newest** journal records are sent. When no distilled notes

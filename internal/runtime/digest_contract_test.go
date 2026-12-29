@@ -138,7 +138,7 @@ func TestMemoryHistoryLedgerAndReadFailures(t *testing.T) {
 	must(t, r.Store.CommitExchange(owner, "tea-1", conv, at))
 	ledger := llm.Message{Role: "system", Content: "Live schedules in this topic (1):\n- " + sched.ID + " | agent daily | next 2026-01-02T03:04:05Z | check tea"}
 	const heading = "Long-term memory for this chat (distilled nightly, newest last):\n- [2026-01-01] "
-	memory := llm.Message{Role: "system", Content: heading + "oolong茶\nUnconsolidated notes from today (not yet digested, may contain noise):\n- [pending 03:04] user: tea assistant: yes"}
+	memory := llm.Message{Role: "system", Content: heading + "oolong茶\nUnconsolidated notes (not yet digested, may contain noise):\n- [pending 2026-01-02T03:04:05Z] user: tea assistant: yes"}
 	checkHistory := func(limit int, prefix ...llm.Message) {
 		t.Helper()
 		want := append(prefix, llm.Message{Role: "user", Content: "tea"}, llm.Message{Role: "assistant", Content: "yes"})
@@ -177,5 +177,27 @@ func TestMemoryRenderingBoundaries(t *testing.T) {
 		if got := truncateLedgerBlock(ledger, tc.limit); got != tc.want {
 			t.Errorf("ledger(%d)=%q want %q", tc.limit, got, tc.want)
 		}
+	}
+}
+
+func TestMemoryContextSkipsExpiredPinsAndPrioritizesLatestCorrection(t *testing.T) {
+	r, _, _ := digestFixture(t)
+	m := input(1, -10, 7, 1, "想問一下我之前最喜歡喝的是什麼茶，烏龍還是紅茶？")
+	expired := time.Now().Add(-time.Hour)
+	mem := state.ChatMemory{Version: state.MemoryVersion, Entries: []state.MemoryEntry{
+		{Text: "obsolete pin", Pinned: true, ExpiresAt: &expired},
+		{Text: "喜歡烏龍茶", Keys: []string{"烏龍"}},
+	}}
+	must(t, state.Atomic(filepath.Join(r.Config.StateDir, "memory", m.WorkspaceKey()+".json"), mem))
+	h := r.memoryHistoryWithQuery(m, state.Conversation{}, m.Text)
+	if len(h) == 0 || strings.Contains(h[0].Content, "obsolete") || !strings.Contains(h[0].Content, "烏龍") {
+		t.Fatal(h)
+	}
+	if !queryTokens(m.Text)["烏龍"] {
+		t.Fatal("missing Chinese query term")
+	}
+	text := renderPendingText([]state.SourceEvent{{At: expired, Transcript: strings.Repeat("old", 100)}, {At: time.Now(), Transcript: "correction"}}, 120, pendingMemoryHeading)
+	if !strings.Contains(text, "correction") {
+		t.Fatal(text)
 	}
 }

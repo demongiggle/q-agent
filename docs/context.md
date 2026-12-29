@@ -169,19 +169,19 @@ uses no tools, and is capped:
 
 ```text
 check-in decider input, up to 6 KB:
-  rulebook: how to judge, warmth-by-default, reply in fixed shape
+  rulebook: how to judge, recent topic selection, reply in fixed shape
   background + history:
     current time
-    last chat activity (no per-message timestamps)
-    recent companion hello's, up to 3, so it does not repeat
-    past turns and memory, labeled reference-only:
-      last 6 turns per topic ("You: ... / Bot: ...")
-      picked memory notes ("Note [date]: ...")
-      live group chatter inside the window, oldest first:
-        one line each, capped length, with topic + sender
+    up to 3 recently delivered check-ins to avoid repetition
+    timestamped human messages, newest first, within recent_window:
+      user requests and follow-ups from the last 6 turns per topic
+      live group chatter, including messages without a mention
 ```
 
-Empty history + memory + chatter means no model call at all. Group taps
+Only messages newer than the last queued check-in can trigger a new one.
+The sweep skips undated history, scheduled tasks, assistant answers and
+long-term notes. Older interactive turns with learning timestamps remain
+eligible within the window. Empty input skips the model call. Group taps
 cover chatter without a mention. Companion reads its configured recent
 window and consumes input up to the sweep mark after an evaluated sweep.
 The same messages remain eligible for opted-in group learning for up to
@@ -195,7 +195,7 @@ check-ins ............ one chat, topic 0 only
 ```
 
 ```text
-[proactive] recent_window=12h ..... overheard window (max 168h)
+[proactive] recent_window=12h ..... interactive and overheard window (max 168h)
 [proactive] recent_max_*=200/32KiB  tap caps, oldest dropped first
 [proactive] active_time=09:00-22:00 sweep window, randomized inside
 [proactive] max_per_day=1 ......... rolling 24h cap, cooldown=6h

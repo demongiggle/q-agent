@@ -153,12 +153,9 @@ skip_recent_activity = "60m"
 kinds = ["reminder", "warmth", "comfort", "suggestion"]
 # Group policy: conservative (groups only get reminders), off (skip groups), same (as private).
 group_policy = "conservative"
-# Live tap window: how far back the sweep reads ALL group messages, even
-# without a mention. History above only has addressed pairs; this fills the
-# gap so quiet groups still trigger. Taps older than the window expire, and
-# processed sweeps consume companion input up to their start watermark.
-# Learning can use its opted-in messages independently for up to 48h.
-# Up to 168h. Private chats use their interactive history.
+# Companion considers recent user messages in private and group chats,
+# including group messages without a mention. Maximum window is 168h.
+# Opted-in group learning uses its own 48h window.
 recent_window = "12h"
 # Per-chat observation caps shared by companion and group learning.
 recent_max_messages = 200

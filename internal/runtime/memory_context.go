@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"q-agent/internal/llm"
@@ -57,6 +58,17 @@ func (r *Runtime) memoryHistoryWithin(m platform.Message, conv state.Conversatio
 	// second pass covers matches spanning formatting boundaries.
 	heading := r.Options.Redaction.Text(redaction.Remote, memoryHeading)
 	pendingHeading := r.Options.Redaction.Text(redaction.Remote, pendingMemoryHeading)
+	// Expiration can occur between digest writes. Filter a private copy
+	// before ranking so an expired pin cannot displace a live fact.
+	now := time.Now()
+	entries := make([]state.MemoryEntry, 0, len(mem.Entries))
+	for _, e := range mem.Entries {
+		if !e.Expired(now) {
+			e.Keys = append([]string(nil), e.Keys...)
+			entries = append(entries, e)
+		}
+	}
+	mem.Entries = entries
 	for i := range mem.Entries {
 		mem.Entries[i].Text = r.Options.Redaction.Text(redaction.Remote, mem.Entries[i].Text)
 		mem.Entries[i].Date = r.Options.Redaction.Text(redaction.Remote, mem.Entries[i].Date)
@@ -75,6 +87,9 @@ func (r *Runtime) memoryHistoryWithin(m platform.Message, conv state.Conversatio
 	}
 	pendingText := renderPendingText(mem.Pending, pendingBudget, pendingHeading)
 	entriesLimit := limit - len(pendingText)
+	if pendingText != "" {
+		entriesLimit-- // Reserve the newline between sections.
+	}
 	entriesText := renderMemoryEntries(mem, entriesLimit, heading, tokens)
 	text := entriesText
 	if pendingText != "" {

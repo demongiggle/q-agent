@@ -4,12 +4,13 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"q-agent/internal/state"
 )
 
 const memoryHeading = "Long-term memory for this chat (distilled nightly, newest last):\n"
-const pendingMemoryHeading = "Unconsolidated notes from today (not yet digested, may contain noise):\n"
+const pendingMemoryHeading = "Unconsolidated notes (not yet digested, may contain noise):\n"
 
 // memoryText reserves the entire format and favors high-signal notes. Partial
 // notes are trimmed on UTF-8 boundaries; impossible minimum formats yield no
@@ -219,7 +220,23 @@ func queryTokens(query string) map[string]bool {
 		}
 		tokens[w] = true
 		if len(tokens) >= 32 {
-			break
+			return tokens
+		}
+	}
+	// Chinese questions often contain no spaces. Keep adjacent Han pairs
+	// searchable even when the whole sentence exceeds the word byte cap.
+	var prior rune
+	for _, r := range query {
+		if unicode.Is(unicode.Han, r) {
+			if prior != 0 {
+				tokens[string([]rune{prior, r})] = true
+			}
+			prior = r
+		} else {
+			prior = 0
+		}
+		if len(tokens) >= 32 {
+			return tokens
 		}
 	}
 	return tokens
@@ -238,8 +255,10 @@ func renderPendingText(pending []state.SourceEvent, limit int, heading string) s
 	}
 	remaining := limit - len(heading)
 	var lines []string
-	for _, ev := range pending {
-		label := "- [pending " + ev.At.Format("15:04") + "] "
+	// Allocate newest first so a long older exchange cannot hide a correction.
+	for i := len(pending) - 1; i >= 0; i-- {
+		ev := pending[i]
+		label := "- [pending " + ev.At.Format(time.RFC3339) + "] "
 		separator := 0
 		if len(lines) > 0 {
 			separator = 1
@@ -254,7 +273,7 @@ func renderPendingText(pending []state.SourceEvent, limit int, heading string) s
 		}
 		// Single-line the snippet so one long transcript cannot flood the prompt.
 		snippet = strings.Join(strings.Fields(snippet), " ")
-		lines = append(lines, label+snippet)
+		lines = append([]string{label + snippet}, lines...)
 		remaining -= len(label) + len(snippet) + separator
 	}
 	if len(lines) == 0 {
