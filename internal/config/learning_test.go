@@ -19,7 +19,7 @@ func TestLearningConfigLoadAndPolicy(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load default: %v", err)
 	}
-	if cfg.Learning.ShareEnabled || cfg.Learning.Enabled || cfg.Learning.ChatRecall || cfg.Learning.AutoResearchModel != "" || cfg.Learning.Schedule != "" || cfg.Learning.IdleWait != "30m" {
+	if cfg.Learning.Enabled || cfg.Learning.AutoResearchModel != "" || cfg.Learning.Schedule != "" || cfg.Learning.IdleWait != "30m" {
 		t.Fatalf("unexpected learning defaults: %+v", cfg.Learning)
 	}
 	policy := cfg.Learning.Policy()
@@ -36,8 +36,6 @@ state_dir = "data"
 
 [learning]
 enabled = true
-chat_recall = true
-share_enabled = true
 isolation = "global"
 allow_partial = true
 include_private_chats = true
@@ -61,7 +59,7 @@ idle_wait = "45m"
 	if err := policy.Validate(); err != nil {
 		t.Fatalf("full policy invalid: %v", err)
 	}
-	if !cfg.Learning.ShareEnabled || cfg.Learning.AutoResearchModel != "qwen3:4b" || !policy.Enabled || !policy.Recall.ChatEnabled || !policy.AllowPartial || policy.Isolation != "global" ||
+	if cfg.Learning.AutoResearchModel != "qwen3:4b" || !policy.Enabled || !policy.Recall.ChatEnabled || !policy.AllowPartial || policy.Isolation != "global" ||
 		!policy.Permissions.IncludePrivateChats || !policy.Permissions.IncludeGroupChats ||
 		!reflect.DeepEqual(policy.Permissions.AllowDomains, []string{"lite.duckduckgo.com", "example.org"}) ||
 		!reflect.DeepEqual(policy.Permissions.BlockDomains, []string{"blocked.example.org"}) ||
@@ -105,6 +103,14 @@ func TestLearningConfigSetAndParseValue(t *testing.T) {
 	if err := os.WriteFile(path, []byte("state_dir = 'data'\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	for _, key := range []string{"learning.chat_recall", "learning.share_enabled"} {
+		if _, ok := Values(Defaults())[key]; ok {
+			t.Errorf("legacy key visible: %s", key)
+		}
+		if _, err := ParseValue(key, "false"); err == nil {
+			t.Errorf("legacy key editable: %s", key)
+		}
+	}
 	v, err := ParseValue("learning.enabled", "true")
 	if err != nil || v != true {
 		t.Fatalf("ParseValue learning.enabled = %v, %v", v, err)
@@ -139,7 +145,7 @@ func TestLearningEnabledDefaultsAndOptOuts(t *testing.T) {
 		{"one switch", "", true, true, true, true, true},
 		{"groups only", "include_group_chats = true", true, true, false, true, true},
 		{"legacy model key", "auto_research_model = 'old'", true, true, true, true, true},
-		{"no schedule or recall", "schedule = ''\nchat_recall = false", false, false, true, true, true},
+		{"legacy switches ignored", "schedule = ''\nchat_recall = false\nshare_enabled = false", false, true, true, true, true},
 		{"two sources required", "allow_partial = false", true, true, true, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -332,7 +332,7 @@ The CLI and `learning_recall` tool accept `site:example.org`,
 inclusive and the second exclusive. Filters use the published UTC date
 when available and fall back to the UTC fetch date.
 
-When `chat_recall = true` is enabled, interactive chats and scheduled agent
+When learning and memory are enabled, interactive chats and scheduled agent
 tasks also expose the host-managed `learning_recall` tool so the model can
 recall the most recent learning run (`{}`), notes from the last `days`
 24-hour periods (`{"days": 1}`), or keyword/filtered matches
@@ -340,14 +340,14 @@ recall the most recent learning run (`{}`), notes from the last `days`
 in a turn, further executable tools are locked out for the remainder of that
 turn to preserve the same trust boundary as automatic pre-turn recall.
 
-For automatic recall in interactive Telegram chat, set `chat_recall = true`
-under `[learning]` in `config.toml`, keep learning and memory enabled, and
-restart the service:
+To enable learning, including automatic chat recall and proactive sharing,
+keep memory enabled, update `config.toml` and restart the service.
+Older files can still contain `chat_recall` and `share_enabled`. Their values
+are ignored, even when set to false.
 
 ```toml
 [learning]
 enabled = true
-chat_recall = true
 ```
 
 By default, Telegram recalls research from the current chat only. Topics
@@ -619,8 +619,8 @@ and zero model tokens.
 
 ## Start a conversation about recent learning
 
-Set `share_enabled = true` under `[learning]` and restart. The default is
-off. Memory, learning and private chat participation must be enabled.
+Sharing starts automatically when memory, learning and private chat
+participation are enabled.
 Only previously seen, authorized Telegram DMs qualify. The normal learning
 isolation and source policies apply. With global isolation, multiple DMs
 can receive a detail from the same shared collection.

@@ -36,13 +36,12 @@ func TestLearningShareIndependentOfCompanion(t *testing.T) {
 	const quote = "藤原氏的關白制度，見古文書第二卷。"
 	seed := func(at time.Time) { seedLearningRecall(t, r, at, uri, quote, "請說明關白制度") }
 	seed(now.Add(-73 * time.Hour))
-	r.Config.Learning.ShareEnabled = true
 	sweep(now)
 	seed(now.Add(-12 * time.Hour))
 	r.Config.Proactive.Enabled = true
-	r.Config.Learning.ShareEnabled = false
+	r.Learning.Enabled = false
 	sweep(now)
-	r.Config.Learning.ShareEnabled = true
+	r.Learning.Enabled = true
 	sweep(now.Add(-3 * time.Hour))
 	r.Learning.Isolation = learning.IsolationChat
 	sweep(now)
@@ -103,7 +102,6 @@ func TestLearningShareStaysQuiet(t *testing.T) {
 		t.Run(draft, func(t *testing.T) {
 			r, p, chat := companionFixture(t)
 			r.Report = func(err error) { t.Error(err) }
-			r.Config.Learning.ShareEnabled = true
 			r.Learning = globalLearningRecallConfig()
 			r.Learning.Enabled = true
 			r.Learning.Permissions.IncludePrivateChats = true
@@ -126,7 +124,6 @@ func TestLearningShareStaysQuiet(t *testing.T) {
 
 func TestLearningShareSchedulerLifecycle(t *testing.T) {
 	r, _, _ := fixture(t)
-	r.Config.Learning.ShareEnabled = true
 	r.Learning = globalLearningRecallConfig()
 	r.Learning.Enabled = true
 	r.Learning.Permissions.IncludePrivateChats = true

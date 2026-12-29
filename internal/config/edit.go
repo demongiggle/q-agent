@@ -41,6 +41,8 @@ func Values(c Config) map[string]any {
 	delete(result, "telegram.approved_user_ids")
 	delete(result, "telegram.approved_chat_ids")
 	delete(result, "learning.auto_research_model")
+	delete(result, "learning.chat_recall")
+	delete(result, "learning.share_enabled")
 	delete(result, "memory.model")
 	delete(result, "proactive.model")
 	return result

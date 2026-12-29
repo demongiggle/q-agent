@@ -166,14 +166,13 @@ recent_max_bytes = 32768
 
 [learning]
 # Set true and restart to research topics from authorized private and group
-# chats overnight and recall cited notes. Uses memory (enabled by default)
+# chats overnight, recall cited notes and share recent discoveries in
+# authorized private chats at most once per 72h. Uses memory (enabled by default)
 # and the selected chat provider/model to extract topics from exchanges.
 enabled = false
 # Optional overrides. Set a chat scope explicitly to select allowed types.
 # include_private_chats = true
 # include_group_chats = true
-# chat_recall = true
-# share_enabled = false # Start a conversation from recent cited notes in private chats at most once per 72h.
 # isolation = "chat" # Default. "global" shares notes across authorized chats.
 # allow_partial = true # Keep unverified drafts with one cited excerpt, or lead-only drafts with candidates but no excerpt. Set false for strict collection.
 # schedule = "02:00-05:00" # Server-local time. Empty disables overnight runs.

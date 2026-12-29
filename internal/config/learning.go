@@ -14,11 +14,12 @@ import (
 // Disabled by default (enabled = false). Internal budgets, selection quotas,
 // and source rules use conservative built-in defaults.
 type Learning struct {
-	AllowPartial        bool     `toml:"allow_partial"`
-	Isolation           string   `toml:"isolation"`
-	Enabled             bool     `toml:"enabled"`
-	ChatRecall          bool     `toml:"chat_recall"`
-	ShareEnabled        bool     `toml:"share_enabled"`
+	AllowPartial bool   `toml:"allow_partial"`
+	Isolation    string `toml:"isolation"`
+	Enabled      bool   `toml:"enabled"`
+	// Accepted for older files only. Both features follow Enabled.
+	LegacyChatRecall    bool     `toml:"chat_recall"`
+	LegacyShareEnabled  bool     `toml:"share_enabled"`
 	AutoResearchModel   string   `toml:"auto_research_model"` // Deprecated. Accepted when reading older files.
 	IncludePrivateChats bool     `toml:"include_private_chats"`
 	IncludeGroupChats   bool     `toml:"include_group_chats"`
@@ -38,7 +39,7 @@ func (l Learning) Policy() learning.Config {
 	cfg.Enabled = l.Enabled
 	cfg.Isolation = l.Isolation
 	cfg.AllowPartial = l.AllowPartial
-	cfg.Recall.ChatEnabled = l.ChatRecall
+	cfg.Recall.ChatEnabled = l.Enabled
 	cfg.Permissions.IncludePrivateChats = l.IncludePrivateChats
 	cfg.Permissions.IncludeGroupChats = l.IncludeGroupChats
 	cfg.Permissions.AllowDomains = append([]string(nil), l.AllowDomains...)
@@ -99,9 +100,6 @@ func normalizeLearning(c *Config, data []byte) error {
 		keys := settings.Learning
 		if _, ok := keys["allow_partial"]; !ok {
 			c.Learning.AllowPartial = true
-		}
-		if _, ok := keys["chat_recall"]; !ok {
-			c.Learning.ChatRecall = true
 		}
 		_, dm := keys["include_private_chats"]
 		_, group := keys["include_group_chats"]
