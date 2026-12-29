@@ -80,6 +80,9 @@ func Check(path string) CheckReport {
 	}
 	rep.Warnings = append(rep.Warnings, deprecatedWarnings(data)...)
 	rep.Warnings = append(rep.Warnings, thinkingWarnings(data)...)
+	if _, warning := cfg.Proactive.CompanionQuietPeriod(); cfg.Proactive.Enabled && warning != "" {
+		rep.Warnings = append(rep.Warnings, warning)
+	}
 
 	if len(cfg.Telegram.AllowedUsers) == 0 && len(cfg.Telegram.AllowedGroups) == 0 {
 		rep.Errors = append(rep.Errors, "telegram.allowed_users and/or telegram.allowed_groups are required (no one can talk to the bot)")

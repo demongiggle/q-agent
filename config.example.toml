@@ -138,6 +138,7 @@ max_per_day = 1
 # Minimum gap between two proactive messages to the same chat.
 cooldown = "6h"
 # Skip chats with recent activity to avoid interrupting live conversation.
+# Use a duration shorter than recent_window. Otherwise the runtime uses half that window.
 skip_recent_activity = "60m"
 # Provider-specific companion-decider override. Empty provider/model/thinking
 # each fall back to the chat's own provider, model, and thinking. Base URL

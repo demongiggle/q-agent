@@ -321,3 +321,36 @@ func TestCompanionRequiresFreshHumanContext(t *testing.T) {
 		}
 	}
 }
+
+func TestCompanionUsesOnlyCommunicationPreferences(t *testing.T) {
+	r, p, chat := companionFixture(t)
+	r.Config.Proactive.RecentWindow = "3h"
+	r.Config.Proactive.SkipRecentActivity = "4h"
+	for _, note := range []string{"叫我舊稱", "請叫我主公", "使用者偏好繁體中文回覆。", "prefers concise replies", "上次去白川鄉", "喜歡日本旅行", "偏好溫柔的語氣，記得問面試"} {
+		_, err := r.Store.RememberPinned(chat.Key, "2020-01-01", note, 8192)
+		must(t, err)
+	}
+	must(t, r.proactiveChat(context.Background(), chat))
+	if len(p.requests) != 1 {
+		t.Fatal("expected recent conversation to qualify")
+	}
+	body := p.requests[0].Messages[1].Content
+	for _, want := range []string{"主公", "繁體中文", "concise", "interview"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("missing %q in %q", want, body)
+		}
+	}
+	for _, old := range []string{"舊稱", "白川鄉", "日本旅行", "面試"} {
+		if strings.Contains(body, old) {
+			t.Fatalf("unexpected %q in %q", old, body)
+		}
+	}
+	chat.Record.ChatID = -10
+	if strings.Contains(r.companionStyle(chat, time.Now()), "主公") {
+		t.Fatal("group used personal name")
+	}
+	r.Config.Memory.Enabled = false
+	if r.companionStyle(chat, time.Now()) != "" {
+		t.Fatal("memory disabled")
+	}
+}

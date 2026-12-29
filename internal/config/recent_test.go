@@ -2,6 +2,7 @@ package config
 
 import (
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -44,5 +45,31 @@ func TestProactiveRecentDefaultsAndValidation(t *testing.T) {
 	}
 	if c.Proactive.RecentWindow != "12h" {
 		t.Fatalf("backfill: %+v", c.Proactive)
+	}
+}
+
+func TestCompanionQuietPeriodCompatibility(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	for _, tc := range []struct {
+		skip string
+		want time.Duration
+		warn bool
+	}{
+		{"15m", 15 * time.Minute, false},
+		{"2h", time.Hour, true},
+		{"4h", time.Hour, true},
+	} {
+		writeConfig(t, path, "[proactive]\nrecent_window='2h'\nskip_recent_activity='"+tc.skip+"'\n")
+		cfg, err := Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, warning := cfg.Proactive.CompanionQuietPeriod()
+		if got != tc.want || (warning != "") != tc.warn || cfg.Proactive.SkipRecentActivity != tc.skip {
+			t.Fatalf("%s: got %v, %q", tc.skip, got, warning)
+		}
+		if tc.warn && !slices.Contains(Check(path).Warnings, warning) {
+			t.Fatal("missing config check warning")
+		}
 	}
 }

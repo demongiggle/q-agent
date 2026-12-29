@@ -172,6 +172,7 @@ check-in decider input, up to 6 KB:
   rulebook: how to judge, recent topic selection, reply in fixed shape
   background + history:
     current time
+    optional language, tone and private-chat name preferences
     up to 3 recently delivered check-ins to avoid repetition
     timestamped human messages, newest first, within recent_window:
       user requests and follow-ups from the last 6 turns per topic
@@ -180,7 +181,8 @@ check-in decider input, up to 6 KB:
 
 Only messages newer than the last queued check-in can trigger a new one.
 The sweep skips undated history, scheduled tasks, assistant answers and
-long-term notes. Older interactive turns with learning timestamps remain
+old conversation topics. After a recent message qualifies, the decider can
+use short communication preferences for wording. Older interactive turns with learning timestamps remain
 eligible within the window. Empty input skips the model call. Group taps
 cover chatter without a mention. Companion reads its configured recent
 window and consumes input up to the sweep mark after an evaluated sweep.

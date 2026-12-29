@@ -102,8 +102,7 @@ type Memory struct {
 // wall-clock window (HH:MM-HH:MM) the companion may wake in; Timezone empty
 // means server-local time. Wake-ups inside the window are randomized.
 //
-// RecentWindow bounds the live-chat tap buffer the sweep reads in addition to
-// addressed history+memory. Every human group message inside the window is
+// RecentWindow bounds addressed user turns and live chat. Every human group message inside the window is
 // kept (even without a mention) so the decider sees real chatter; messages
 // older than the window expire and processed messages are consumed after a
 // terminal sweep, so disk stays bounded. RecentMaxMessages/RecentMaxBytes cap
@@ -129,6 +128,18 @@ type Proactive struct {
 	RecentWindow      string        `toml:"recent_window"`
 	RecentMaxMessages int           `toml:"recent_max_messages"`
 	RecentMaxBytes    int           `toml:"recent_max_bytes"`
+}
+
+// CompanionQuietPeriod keeps older configurations usable when the entire
+// recent window would otherwise be suppressed by the activity check.
+func (p Proactive) CompanionQuietPeriod() (time.Duration, string) {
+	quiet, _ := time.ParseDuration(p.SkipRecentActivity)
+	window, _ := time.ParseDuration(p.RecentWindow)
+	if window > 0 && quiet >= window {
+		quiet = window / 2
+		return quiet, fmt.Sprintf("proactive.skip_recent_activity (%s) must be shorter than proactive.recent_window (%s) for check-ins to run. Using %s for the quiet period", p.SkipRecentActivity, p.RecentWindow, quiet)
+	}
+	return quiet, ""
 }
 
 func Defaults() Config {
