@@ -18,6 +18,7 @@ type Learning struct {
 	Isolation           string   `toml:"isolation"`
 	Enabled             bool     `toml:"enabled"`
 	ChatRecall          bool     `toml:"chat_recall"`
+	ShareEnabled        bool     `toml:"share_enabled"`
 	AutoResearchModel   string   `toml:"auto_research_model"` // Deprecated. Accepted when reading older files.
 	IncludePrivateChats bool     `toml:"include_private_chats"`
 	IncludeGroupChats   bool     `toml:"include_group_chats"`

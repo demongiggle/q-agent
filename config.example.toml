@@ -173,6 +173,7 @@ enabled = false
 # include_private_chats = true
 # include_group_chats = true
 # chat_recall = true
+# share_enabled = false # Start a conversation from recent cited notes in private chats at most once per 72h.
 # isolation = "chat" # Default. "global" shares notes across authorized chats.
 # allow_partial = true # Keep unverified drafts with one cited excerpt, or lead-only drafts with candidates but no excerpt. Set false for strict collection.
 # schedule = "02:00-05:00" # Server-local time. Empty disables overnight runs.

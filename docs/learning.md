@@ -617,6 +617,31 @@ selection, ordered by first save time. Output is capped at 32 KiB.
 The digest reads local state on invocation. It uses zero provider requests
 and zero model tokens.
 
+## Start a conversation about recent learning
+
+Set `share_enabled = true` under `[learning]` and restart. The default is
+off. Memory, learning and private chat participation must be enabled.
+Only previously seen, authorized Telegram DMs qualify. The normal learning
+isolation and source policies apply. With global isolation, multiple DMs
+can receive a detail from the same shared collection.
+
+The scheduler checks on startup and every 30 minutes between 10:00 and
+20:00 in the learning timezone. It skips busy chats and waits for 30
+minutes of inactivity. It looks at the ten newest notes first saved in
+the past 72 hours and skips leads without excerpts and the last attempted
+excerpt. Without a usable excerpt it makes no model request.
+
+Each DM gets at most one generation attempt per 72 hours using its chat
+model. The model receives a topic and one excerpt, with no tools or chat
+history. It can stay silent. The service appends the matching source URL
+and queues the message for normal delivery. Silence, errors and activity
+during generation also consume the attempt. Only the attempt time and
+excerpt hash are stored in `learning-shares/` for this limit.
+
+Sharing runs independently of automatic chat recall, overnight scheduling
+and Companion. It leaves Companion preferences, history and quotas alone.
+Both features can send messages close together if both are enabled.
+
 ## Resource constraints
 
 Keep ACA on the same binary and reuse existing state, provider and

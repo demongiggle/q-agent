@@ -138,6 +138,14 @@ func (r *Runtime) StartScheduler(ctx context.Context) error {
 	r.scheduleWake = make(chan struct{}, 1)
 	go func() {
 		defer close(r.scheduleDone)
+		if r.learningShareEnabled() {
+			shareDone := make(chan struct{})
+			go func() {
+				defer close(shareDone)
+				r.learningShareLoop(schedulerCtx)
+			}()
+			defer func() { <-shareDone }()
+		}
 		r.report(r.dispatchScheduled(schedulerCtx))
 		r.dispatchNightResearch(schedulerCtx, time.Now())
 		timer := time.NewTimer(untilNextMinute())

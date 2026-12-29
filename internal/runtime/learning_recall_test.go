@@ -30,40 +30,9 @@ func TestLearningRecallInInteractiveChat(t *testing.T) {
 	const quote = "藤原氏的關白制度，見古文書第二卷。"
 	const query = "請說明關白制度"
 	now := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
-	published := now.AddDate(0, -1, 0)
-	record := learning.Record{SchemaVersion: learning.SchemaVersion, CreatedAt: now, UpdatedAt: now}
-	source := learning.Source{Record: record, ID: "source", CanonicalURI: uri, ContentHash: fmt.Sprintf("%x", sha256.Sum256([]byte(quote))),
-		PublishedAt: &published, FetchedAt: now}
-	evidence, err := learning.SelectSourceExcerpt(learning.FetchedDocument{Source: source, Body: []byte(quote)}, []learning.DocumentSpan{{
-		Locator: learning.Locator{Selector: learning.SourceBytesSelector, End: len(quote)},
-		Text:    quote,
-	}}, query, func(string) bool { return true })
-	if err != nil || evidence == nil {
-		t.Fatalf("evidence fixture = %+v, %v", evidence, err)
-	}
-	claim := learning.Claim{Record: record, ID: rand.Text(), Subject: "藤原氏", Predicate: "參與", Object: "關白制度",
-		Revision: 1, RevisedAt: now, Status: "unresolved", Evidence: []learning.EvidenceLink{{EvidenceID: evidence.ID, Relation: "refutes"}}}
-	note := learning.Note{Record: record, ID: rand.Text(), Title: "關白制度", Summary: "整理古文書。Daily records.",
-		SourceIDs: []string{source.ID}, EvidenceIDs: []string{evidence.ID}, ClaimIDs: []string{claim.ID}, TopicIDs: []string{"regency"}, Revision: 1}
-	snapshot := learning.KnowledgeSnapshot{
-		Version: 1, Sources: []learning.Source{source}, Evidence: []learning.Evidence{*evidence},
-		Claims: []learning.Claim{claim}, Notes: []learning.Note{note},
-		Topics: []learning.Topic{
-			{Record: record, ID: "regency", Title: "攝政制度", TaxonomyPath: []string{"東亞史"}, Aliases: []string{"regency"}},
-			{Record: record, ID: "heian", Title: "平安時代", Aliases: []string{"heian"}},
-		},
-		Relations: []learning.Relation{{
-			Record: record, ID: "historical-period", FromID: "regency", Predicate: "period", ToID: "heian", EvidenceIDs: []string{evidence.ID},
-		}},
-	}
+	note, claim := seedLearningRecall(t, r, now, uri, quote, query)
 	dir := filepath.Join(r.Config.StateDir, "learning")
 	path := filepath.Join(dir, "knowledge", "public.json")
-	if err := state.Atomic(path, struct {
-		Schema   string                     `json:"schema_version"`
-		Snapshot learning.KnowledgeSnapshot `json:"snapshot"`
-	}{learning.SchemaVersion, snapshot}); err != nil {
-		t.Fatal(err)
-	}
 	ctx := context.Background()
 	r.Learning.Isolation = learning.IsolationChat
 	if _, recall := r.taskHistory(ctx, input(1, 1, 0, 1, query), state.Conversation{}, true); recall.content != "" {
@@ -192,6 +161,45 @@ func TestLearningRecallInInteractiveChat(t *testing.T) {
 	if _, recalled := r.taskHistory(ctx, input(20, 1, 0, 1, query), state.Conversation{}, true); recalled.content != "" {
 		t.Fatal("policy revocation did not take effect on the next response")
 	}
+}
+
+func seedLearningRecall(t *testing.T, r *Runtime, now time.Time, uri, quote, query string) (learning.Note, learning.Claim) {
+	t.Helper()
+	published := now.AddDate(0, -1, 0)
+	record := learning.Record{SchemaVersion: learning.SchemaVersion, CreatedAt: now, UpdatedAt: now}
+	source := learning.Source{Record: record, ID: "source", CanonicalURI: uri, ContentHash: fmt.Sprintf("%x", sha256.Sum256([]byte(quote))),
+		PublishedAt: &published, FetchedAt: now}
+	evidence, err := learning.SelectSourceExcerpt(learning.FetchedDocument{Source: source, Body: []byte(quote)}, []learning.DocumentSpan{{
+		Locator: learning.Locator{Selector: learning.SourceBytesSelector, End: len(quote)},
+		Text:    quote,
+	}}, query, func(string) bool { return true })
+	if err != nil || evidence == nil {
+		t.Fatalf("evidence fixture = %+v, %v", evidence, err)
+	}
+	claim := learning.Claim{Record: record, ID: rand.Text(), Subject: "藤原氏", Predicate: "參與", Object: "關白制度",
+		Revision: 1, RevisedAt: now, Status: "unresolved", Evidence: []learning.EvidenceLink{{EvidenceID: evidence.ID, Relation: "refutes"}}}
+	note := learning.Note{Record: record, ID: rand.Text(), Title: "關白制度", Summary: "整理古文書。Daily records.",
+		SourceIDs: []string{source.ID}, EvidenceIDs: []string{evidence.ID}, ClaimIDs: []string{claim.ID}, TopicIDs: []string{"regency"}, Revision: 1}
+	snapshot := learning.KnowledgeSnapshot{
+		Version: 1, Sources: []learning.Source{source}, Evidence: []learning.Evidence{*evidence},
+		Claims: []learning.Claim{claim}, Notes: []learning.Note{note},
+		Topics: []learning.Topic{
+			{Record: record, ID: "regency", Title: "攝政制度", TaxonomyPath: []string{"東亞史"}, Aliases: []string{"regency"}},
+			{Record: record, ID: "heian", Title: "平安時代", Aliases: []string{"heian"}},
+		},
+		Relations: []learning.Relation{{
+			Record: record, ID: "historical-period", FromID: "regency", Predicate: "period", ToID: "heian", EvidenceIDs: []string{evidence.ID},
+		}},
+	}
+	dir := filepath.Join(r.Config.StateDir, "learning")
+	path := filepath.Join(dir, "knowledge", "public.json")
+	if err := state.Atomic(path, struct {
+		Schema   string                     `json:"schema_version"`
+		Snapshot learning.KnowledgeSnapshot `json:"snapshot"`
+	}{learning.SchemaVersion, snapshot}); err != nil {
+		t.Fatal(err)
+	}
+	return note, claim
 }
 
 func globalLearningRecallConfig() learning.Config {
