@@ -139,24 +139,30 @@ func TestLearningNightResearchReachesChatRecall(t *testing.T) {
 	}
 	message := input(2, 1, 0, 1, "Tell me about historical regency appointments")
 	r.Learning.Recall.ChatEnabled = false
-	_, without := r.taskHistory(ctx, message, state.Conversation{}, true)
-	if len(without.noteIDs) != 0 || without.content != "" {
-		t.Fatal("disabled control received reference material")
+	disabledTools := &learningTools{base: noTools{}, runtime: r, owner: message}
+	if hasTool(disabledTools.Schemas(), learningRecallName) {
+		t.Fatal("disabled control advertised learning_recall")
 	}
 	r.Learning = cfg
-	_, with := r.taskHistory(ctx, message, state.Conversation{}, true)
-	if len(with.noteIDs) != 1 || !strings.Contains(with.content, first) || !strings.Contains(with.content, second) {
-		t.Fatal("enabled arm did not receive both references under the same context limit")
+	recallProvider := &learningToolProvider{
+		replies: []llm.Message{
+			{ToolCalls: []llm.ToolCall{{ID: "c1", Name: learningRecallName, Arguments: json.RawMessage(`{"query":"historical regency appointments"}`)}}},
+			{Content: "Here are the regency notes."},
+		},
 	}
+	r.Providers = func(state.Conversation) (llm.Provider, error) { return recallProvider, nil }
 	if err := r.Handle(ctx, message); err != nil {
 		t.Fatal(err)
 	}
 	r.Wait()
-	if len(provider.requests) != 1 || !slices.ContainsFunc(provider.requests[0].Messages, func(m llm.Message) bool {
-		return m.Origin == priorResearchOrigin && m.Untrusted && strings.Contains(m.Content, first) &&
+	if len(recallProvider.requests) != 2 || !hasTool(recallProvider.requests[0].Tools, learningRecallName) || len(recallProvider.requests[1].Tools) != 0 {
+		t.Fatalf("unexpected tool recall steps: %+v", recallProvider.requests)
+	}
+	if !slices.ContainsFunc(recallProvider.requests[1].Messages, func(m llm.Message) bool {
+		return m.Role == "tool" && m.Name == learningRecallName && m.Untrusted && strings.Contains(m.Content, first) &&
 			strings.Contains(m.Content, second) && strings.Contains(m.Content, "bytes")
 	}) {
-		t.Fatalf("scheduled note was not recalled with both citations: %+v", provider.requests)
+		t.Fatalf("scheduled note was not recalled with both citations: %+v", recallProvider.requests[1].Messages)
 	}
 	audit := state.LearningAudit{Dir: r.Config.StateDir + "/learning/audit"}
 	until := time.Now().Add(time.Hour)
@@ -169,8 +175,8 @@ func TestLearningNightResearchReachesChatRecall(t *testing.T) {
 		report.RecallNoteRefs != 1 || report.Events[learning.EvidenceValidated] != 2 || report.CommitOutcomes["note"] != 1 {
 		t.Fatalf("overnight acceptance metrics: %+v, %v", report, err)
 	}
-	t.Logf("M1 fixture: control notes=%d, learning notes=%d, verified sources=%d, reserved requests=%d",
-		len(without.noteIDs), len(with.noteIDs), report.Events[learning.EvidenceValidated], report.TerminalReservations.Requests)
+	t.Logf("M1 fixture: recall events=%d, verified sources=%d, reserved requests=%d",
+		report.Events[learning.RecallUsed], report.Events[learning.EvidenceValidated], report.TerminalReservations.Requests)
 }
 
 func TestLearningNightDiscoversTopicsFromStatements(t *testing.T) {
@@ -254,31 +260,20 @@ func TestLearningNightDiscoversTopicsFromStatements(t *testing.T) {
 	if analyses != 2 || searches != 1 {
 		t.Fatalf("discovery=%d search=%d, want one discovery per window and one search total", analyses, searches)
 	}
-	_, recall := r.taskHistory(ctx, input(6, 1, 0, 1, query), state.Conversation{}, true)
-	if !strings.Contains(recall.content, first) || !strings.Contains(recall.content, "Draft / unverified") {
-		t.Fatalf("missing recalled sources: %q", recall.content)
-	}
 	// A topic is a thread within the chat. It uses the same notes.
 	sameChat := input(7, 1, 7, 1, query)
-	_, recall = r.taskHistory(ctx, sameChat, state.Conversation{}, true)
-	if !strings.Contains(recall.content, first) {
-		t.Fatalf("same chat did not receive its notes: %q", recall.content)
-	}
 	r.Config.Telegram.AllowedUsers = append(r.Config.Telegram.AllowedUsers, 2)
 	otherChat := input(8, 2, 0, 2, query)
-	_, recall = r.taskHistory(ctx, otherChat, state.Conversation{}, true)
-	if recall.content != "" {
-		t.Fatalf("automatic recall crossed chat boundaries: %q", recall.content)
-	}
 	for _, tc := range []struct {
 		tools *learningTools
 		want  bool
 	}{
+		{tools: &learningTools{runtime: r, owner: input(6, 1, 0, 1, query)}, want: true},
 		{tools: &learningTools{runtime: r, owner: sameChat}, want: true},
 		{tools: &learningTools{runtime: r, owner: otherChat}},
 	} {
 		body, err := tc.tools.Execute(ctx, llm.ToolCall{Name: learningRecallName, Arguments: json.RawMessage(`{}`)})
-		if err != nil || strings.Contains(body, first) != tc.want {
+		if err != nil || strings.Contains(body, first) != tc.want || (tc.want && !strings.Contains(body, "Draft / unverified")) {
 			t.Fatalf("explicit recall in chat %d = %q, %v", tc.tools.owner.ChatID, body, err)
 		}
 	}

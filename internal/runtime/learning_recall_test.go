@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"q-agent/internal/learning"
+	"q-agent/internal/llm"
 	"q-agent/internal/platform"
 	"q-agent/internal/state"
 )
@@ -35,8 +36,9 @@ func TestLearningRecallInInteractiveChat(t *testing.T) {
 	path := filepath.Join(dir, "knowledge", "public.json")
 	ctx := context.Background()
 	r.Learning.Isolation = learning.IsolationChat
-	if _, recall := r.taskHistory(ctx, input(1, 1, 0, 1, query), state.Conversation{}, true); recall.content != "" {
-		t.Fatalf("default isolation recalled legacy global data: %q", recall.content)
+	chatTools := &learningTools{base: noTools{}, runtime: r, owner: input(1, 1, 0, 1, query)}
+	if out, err := chatTools.Execute(ctx, llm.ToolCall{Name: learningRecallName, Arguments: json.RawMessage(`{"query":"` + query + `"}`)}); err != nil || strings.Contains(out, uri) {
+		t.Fatalf("default isolation recalled legacy global data: %q, %v", out, err)
 	}
 	r.Learning.Isolation = learning.IsolationGlobal
 	before, err := os.ReadFile(path)
@@ -69,6 +71,8 @@ func TestLearningRecallInInteractiveChat(t *testing.T) {
 		t.Fatalf("note view did not apply its source policy: %v", err)
 	}
 
+	// Normal interactive chats never inject prior research automatically or
+	// strip executable tools, even when keywords overlap stored notes.
 	for _, tc := range []struct {
 		chat  int64
 		query string
@@ -86,31 +90,18 @@ func TestLearningRecallInInteractiveChat(t *testing.T) {
 		t.Fatalf("provider request count = %d", len(provider.requests))
 	}
 	for i, req := range provider.requests {
-		hits, size := 0, 0
 		for _, m := range req.Messages {
-			if m.Origin != priorResearchOrigin {
-				continue
-			}
-			hits++
-			size += len(m.Content)
-			if !m.Untrusted || m.Role != "user" {
-				t.Fatalf("research reference lacks a trust boundary: %+v", m)
-			}
-			for _, need := range []string{uri, "read 2026-11-20", "published 2026-10-20", quote, "bytes 0–", "unresolved", "refutes"} {
-				if !strings.Contains(m.Content, need) {
-					t.Fatalf("missing %q in %s", need, m.Content)
-				}
+			if strings.Contains(m.Content, uri) || strings.Contains(m.Content, quote) {
+				t.Fatalf("unexpected automatic research injection in chat request %d: %+v", i, m)
 			}
 		}
-		if i == 0 && (len(req.Tools) != 0 || hits != 1 || size+len(priorResearchInstruction) > r.Config.Memory.MaxContextBytes/3) {
-			t.Fatalf("relevant chat hits=%d, bytes=%d", hits, size)
+		if i < 2 && !hasTool(req.Tools, learningRecallName) {
+			t.Fatalf("chat request %d missing %s tool", i, learningRecallName)
 		}
-		if i > 0 && hits != 0 {
-			t.Fatalf("unexpected research context in chat request %d", i)
+		if i == 2 && hasTool(req.Tools, learningRecallName) {
+			t.Fatalf("group chat request %d unexpectedly advertised %s tool", i, learningRecallName)
 		}
 	}
-	// The generated inbox notice contains "daily", which matches the note's
-	// summary even though the user only asked about a weather map.
 	photoWorkspace(t, r)
 	photo := input(10, 1, 0, 1, "幫我看這張天氣圖")
 	photo.PhotoIDs = []string{"photo"}
@@ -136,12 +127,23 @@ func TestLearningRecallInInteractiveChat(t *testing.T) {
 			t.Fatal("lost attachment context")
 		}
 		for _, msg := range req.Messages {
-			if msg.Origin == priorResearchOrigin {
+			if strings.Contains(msg.Content, uri) || strings.Contains(msg.Content, quote) {
 				t.Errorf("upload %d injected unrelated research", upload.UpdateID)
 			}
 		}
 		if !hasTool(req.Tools, learningRecallName) {
 			t.Errorf("upload %d lost explicit recall tool", upload.UpdateID)
+		}
+	}
+	// Explicit tool recall returns citations and records RecallUsed audit.
+	toolTools := &learningTools{base: noTools{}, runtime: r, owner: input(19, 1, 0, 1, query)}
+	out, err := toolTools.Execute(ctx, llm.ToolCall{Name: learningRecallName, Arguments: json.RawMessage(`{"query":"` + query + `"}`)})
+	if err != nil {
+		t.Fatalf("explicit recall failed: %v", err)
+	}
+	for _, need := range []string{uri, "read 2026-11-20", "published 2026-10-20", quote, "bytes 0–", "unresolved", "refutes"} {
+		if !strings.Contains(out, need) {
+			t.Fatalf("missing %q in %s", need, out)
 		}
 	}
 	auditDir := filepath.Join(dir, "audit")
@@ -158,8 +160,9 @@ func TestLearningRecallInInteractiveChat(t *testing.T) {
 		t.Fatalf("recall event = %s, %v", raw, err)
 	}
 	r.Learning.Permissions.BlockDomains = []string{"example.org"}
-	if _, recalled := r.taskHistory(ctx, input(20, 1, 0, 1, query), state.Conversation{}, true); recalled.content != "" {
-		t.Fatal("policy revocation did not take effect on the next response")
+	revokedTools := &learningTools{base: noTools{}, runtime: r, owner: input(20, 1, 0, 1, query)}
+	if out, err := revokedTools.Execute(ctx, llm.ToolCall{Name: learningRecallName, Arguments: json.RawMessage(`{"query":"` + query + `"}`)}); err != nil || strings.Contains(out, uri) {
+		t.Fatalf("policy revocation did not take effect on the next response: %q, %v", out, err)
 	}
 }
 

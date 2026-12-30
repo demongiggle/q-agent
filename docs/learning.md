@@ -333,15 +333,17 @@ inclusive and the second exclusive. Filters use the published UTC date
 when available and fall back to the UTC fetch date.
 
 When learning and memory are enabled, interactive chats and scheduled agent
-tasks also expose the host-managed `learning_recall` tool so the model can
+tasks expose the host-managed `learning_recall` tool so the model can
 recall the most recent learning run (`{}`), notes from the last `days`
 24-hour periods (`{"days": 1}`), or keyword/filtered matches
-(`{"query": "..."}`). Once `learning_recall` returns persisted research notes
-in a turn, further executable tools are locked out for the remainder of that
-turn to preserve the same trust boundary as automatic pre-turn recall.
+(`{"query": "..."}`). Normal chat turns do not automatically inject
+persisted research notes before the model runs, so executable tools remain
+available for ordinary requests. Once `learning_recall` returns persisted
+research notes in a turn, further executable tools are locked out for the
+remainder of that turn to preserve the untrusted-data trust boundary.
 
-To enable learning, including automatic chat recall and proactive sharing,
-keep memory enabled, update `config.toml` and restart the service.
+To enable learning, including chat recall via `learning_recall` and proactive
+sharing, keep memory enabled, update `config.toml` and restart the service.
 Older files can still contain `chat_recall` and `share_enabled`. Their values
 are ignored, even when set to false.
 
@@ -360,16 +362,11 @@ public runs remain available through the local CLI. Set
 make those existing public notes visible in Telegram again.
 Use `--chat-id ID` with `learning recall`, `learning note`, or
 `learning digest` to read a chat's partition from the CLI.
-Messages with photos or files skip automatic research recall so that upload
-notices and filenames cannot trigger unrelated notes or disable file tools.
-Users can still ask the agent to look up research with `learning_recall`.
 
-For text messages, the active chat provider receives up to two matching notes as untrusted
-prior research, with instructions to cite the supplied URLs and dates
-and distinguish prior research from dialogue memory and live checks.
-A response that uses those notes runs without executable tools. The model
-receives the references as data and can flag facts that need a separate
-check. Unreviewed or unresolved claims retain their status. Sources outside a
+When the model calls `learning_recall`, it receives matching notes as
+untrusted prior research, with instructions to cite the supplied URLs and
+dates and distinguish prior research from dialogue memory and live checks.
+Unreviewed or unresolved claims retain their status. Sources outside a
 configured publication-age rule carry an age warning.
 
 Learning defaults to off. Optional `RecallUsed` events record the
@@ -638,7 +635,7 @@ and queues the message for normal delivery. Silence, errors and activity
 during generation also consume the attempt. Only the attempt time and
 excerpt hash are stored in `learning-shares/` for this limit.
 
-Sharing runs independently of automatic chat recall, overnight scheduling
+Sharing runs independently of `learning_recall`, overnight scheduling
 and Companion. It leaves Companion preferences, history and quotas alone.
 Both features can send messages close together if both are enabled.
 
