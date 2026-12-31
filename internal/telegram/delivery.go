@@ -21,7 +21,14 @@ func (c *Client) Deliver(ctx context.Context, store *state.Store, report func(er
 		if ok {
 			requestCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 			var err error
-			if reply.Next < len(reply.Photos) {
+			if reply.Upload != nil {
+				err = c.deliverUpload(requestCtx, store, reply)
+				cancel()
+				if err == nil {
+					delay = 250 * time.Millisecond
+					continue
+				}
+			} else if reply.Next < len(reply.Photos) {
 				ph := reply.Photos[reply.Next]
 				err = c.SendPhoto(requestCtx, reply.Route, ph.LocalPath, ph.RemoteURL, ph.Caption)
 				if err != nil && isPermanentPhotoError(err) {

@@ -56,7 +56,7 @@ func testDiscoveryWire(t *testing.T, provider string, extra int, enabled bool) {
 		base.tools = append(base.tools, llm.Tool{Name: fmt.Sprintf("docs__lookup_%02d", i), Description: "Find public references by keyword with optional pagination.", Parameters: object(map[string]any{"query": map[string]any{"type": "string"}, "offset": map[string]any{"type": "integer"}}, "query")})
 	}
 	memory := &memoryTools{scheduleTools: &scheduleTools{base: base, runtime: r, owner: m}, interactive: true}
-	all := &learningTools{base: memory, runtime: r, owner: m}
+	all := &learningTools{base: &uploadTools{memoryTools: memory, root: t.TempDir()}, runtime: r, owner: m}
 	toolbox := &discoveryTools{learningTools: all}
 	// The default should keep the built-ins native and defer the larger
 	// catalog. Only override it for the two opposite comparison cases.

@@ -332,3 +332,31 @@ func (p *Policy) maskValue(value any, opaque bool) any {
 		return value
 	}
 }
+
+// PDF cross-reference records can pass the Luhn checksum by accident.
+var pdfOffset = regexp.MustCompile(`(?m)^[0-9]{10} [0-9]{5} [nf] ?\r?$`)
+
+// ContainsUploadSecret applies the detectors to raw bytes without a text
+// stream's newline normalization or line-length truncation. Never rewrite a
+// binary attachment: the caller must reject it on a match.
+func (p *Policy) ContainsUploadSecret(data []byte) bool {
+	p = effective(p)
+	for _, literal := range append(append([]string{}, p.literals...), dynamicSnapshot()...) {
+		if bytes.Contains(data, []byte(literal)) {
+			return true
+		}
+	}
+	for _, pattern := range p.patterns {
+		if pattern.Match(data) {
+			return true
+		}
+	}
+	if pemBegin.Match(data) || p.assignment.Match(data) || tokens.Match(data) || bearer.Match(data) {
+		return true
+	}
+	if bytes.HasPrefix(data, []byte("%PDF-")) {
+		data = pdfOffset.ReplaceAll(data, nil)
+	}
+	text := string(data)
+	return redactPayments(text) != text
+}

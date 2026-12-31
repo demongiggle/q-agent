@@ -75,6 +75,7 @@ type PhotoAttachment struct {
 }
 
 type Reply struct {
+	Upload   *Upload                  `json:"upload,omitempty"`
 	Keyboard *platform.InlineKeyboard `json:"keyboard,omitempty"`
 	ID       string                   `json:"id"`
 	Route    platform.Message         `json:"route"`
@@ -84,7 +85,12 @@ type Reply struct {
 }
 
 // Total counts deliverable items: photos first, then text parts.
-func (r Reply) Total() int { return len(r.Photos) + len(r.Parts) }
+func (r Reply) Total() int {
+	if r.Upload != nil {
+		return 1
+	}
+	return len(r.Photos) + len(r.Parts)
+}
 
 type Store struct {
 	mu               sync.Mutex
@@ -130,7 +136,10 @@ func Open(dir string, policy *redaction.Policy, limits ...MemoryLimits) (*Store,
 		return nil, err
 	}
 	for _, r := range s.outbox {
-		total := len(r.Photos) + len(r.Parts)
+		if u := r.Upload; u != nil && (len(r.Photos)+len(r.Parts) > 0 || !strings.HasPrefix(r.ID, "upload:") || u.Size < 1 || u.Size > MaxUploadBytes) {
+			return nil, fmt.Errorf("invalid outbox upload")
+		}
+		total := r.Total()
 		if total == 0 || r.Next < 0 || r.Next >= total {
 			return nil, fmt.Errorf("invalid outbox cursor")
 		}
@@ -357,6 +366,10 @@ func (s *Store) Pending() (Reply, bool) {
 		return s.pendingBackgroundReply()
 	}
 	r := s.outbox[0]
+	if r.Upload != nil {
+		u := *r.Upload
+		r.Upload = &u
+	}
 	r.Parts = append([]string(nil), r.Parts...)
 	r.Photos = append([]PhotoAttachment(nil), r.Photos...)
 	return r, true
@@ -385,6 +398,9 @@ func (s *Store) Delivered(id string) error {
 		return fmt.Errorf("outbox changed")
 	}
 	next := append([]Reply(nil), s.outbox...)
+	if next[0].Upload != nil {
+		return fmt.Errorf("use FinishUpload for attachments")
+	}
 	next[0].Next++
 	if next[0].Next >= next[0].Total() {
 		next = next[1:]
