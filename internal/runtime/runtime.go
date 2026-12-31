@@ -225,6 +225,7 @@ func (r *Runtime) run(ctx context.Context, m platform.Message, runID string) boo
 					// setup failure, or shutdown. Inactive MCP returns
 					// baseTools unchanged (no setup, no sessions).
 					reserved := []string{scheduleCreateName, scheduleListName, scheduleDeleteName, schedulePauseName, scheduleResumeName, scheduleUpdateName, learningRecallName, memorySearchName, memorySaveName, memoryUpdateName, memoryDeleteName, approvalName, viewImageName, toolSearchName, toolInvokeName}
+					reserved = append(reserved, taskNames...)
 					for _, spec := range uploadSpecs {
 						reserved = append(reserved, spec.name)
 					}
@@ -234,7 +235,8 @@ func (r *Runtime) run(ctx context.Context, m platform.Message, runID string) boo
 					uploads := &uploadTools{memoryTools: memory, root: root}
 					views := &viewTools{uploadTools: uploads, provider: provider, model: options.Model, vision: llm.SupportsImageInput(provider, options.Model)}
 					options.TakeToolImages = views.takeImages
-					base := &learningTools{base: views, runtime: r, owner: m}
+					plans := &taskTools{viewTools: views}
+					base := &learningTools{base: plans, runtime: r, owner: m}
 					tools := &discoveryTools{learningTools: base}
 					if setter, ok := interface{}(tools).(interface{ SetProcessHooks(process.Hooks) }); ok {
 						interimSequence := 0
@@ -272,11 +274,12 @@ func (r *Runtime) run(ctx context.Context, m platform.Message, runID string) boo
 					}()
 					history := r.memoryHistoryWithin(m, conversation, m.Text, r.memoryContextBytes())
 					result, err := agent.Run(ctx, provider, tools, history, m.Text, options)
+					plans.interrupt(err)
 					if summarizer, ok := mcpTools.(interface{ Summary() string }); ok {
 						r.logf("[MCP] Task tools | update=%d %s", m.UpdateID, r.Options.Redaction.Text(redaction.Terminal, summarizer.Summary()))
 					}
 					answer = result.Answer
-					if uploads.attempted {
+					if uploads.attempted || plans.blocked || plans.taskID != "" {
 						answer = telegram.SkipLocalPhotos(answer)
 						if strings.TrimSpace(answer) == "" && len(uploads.queued) > 0 {
 							answer = "附件已排入傳送佇列。"

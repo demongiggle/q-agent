@@ -44,6 +44,7 @@ func (c *Client) deliverUpload(ctx context.Context, s *state.Store, r state.Repl
 		notice = "無法確認附件「" + Escape(u.Name) + "」是否送達，請先核對聊天室。為避免重複傳送，未自動重試。"
 	case rejectedUpload:
 		notice = "附件「" + Escape(u.Name) + "」傳送失敗，請確認檔案後再試。"
+		return s.RejectUpload(r.ID, notice)
 	}
 	return s.FinishUpload(r.ID, notice)
 }

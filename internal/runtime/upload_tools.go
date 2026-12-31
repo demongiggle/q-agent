@@ -24,6 +24,7 @@ var uploadSpecs = []struct{ name, kind, formats string }{
 
 type uploadTools struct {
 	*memoryTools
+	taskID    string
 	root      string
 	queued    map[[32]byte]bool
 	attempted bool
@@ -112,7 +113,7 @@ func (t *uploadTools) queueAttachment(ctx context.Context, call llm.ToolCall, ki
 	if t.queued[digest] {
 		return `{"status":"already_queued"}`, nil
 	}
-	if !t.enabledForUpload() || t.runtime.Store.QueueUpload(ctx, t.owner, kind, a.Filename, a.Caption, data) != nil {
+	if !t.enabledForUpload() || t.runtime.Store.QueueTaskUpload(ctx, t.owner, t.taskID, kind, a.Filename, a.Caption, data) != nil {
 		return "", fmt.Errorf("could not queue attachment")
 	}
 	if t.queued == nil {
