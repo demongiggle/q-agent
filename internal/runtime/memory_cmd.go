@@ -87,6 +87,22 @@ func (r *Runtime) memoryCommand(m platform.Message, fields []string) error {
 	}
 	switch fields[0] {
 	case "/memory":
+		if len(fields) == 2 && fields[1] == "history" {
+			mem, err := r.Store.LoadMemory(m.WorkspaceKey())
+			if err != nil {
+				return r.reply(m, "Unable to load memory history.")
+			}
+			if len(mem.Operations) == 0 {
+				return r.reply(m, "No confirmed memory tool changes.")
+			}
+			var history strings.Builder
+			history.WriteString("Confirmed memory tool changes (newest first)")
+			for i := len(mem.Operations) - 1; i >= 0; i-- {
+				op := mem.Operations[i]
+				fmt.Fprintf(&history, "\n%s %s %s", op.At.UTC().Format(time.RFC3339), op.Action, strings.TrimSpace(op.Before+" "+op.After))
+			}
+			return r.reply(m, history.String())
+		}
 		r.mu.Lock()
 		text := r.memoryShow(m)
 		r.mu.Unlock()

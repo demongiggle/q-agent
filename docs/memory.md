@@ -321,12 +321,42 @@ Scheduled tasks, Companion and Learning Share have no memory search
 tool. Companion can use unexpired preferences for style only when it
 already has conversation input. Learning Share uses research excerpts.
 
+### Confirming memory changes
+
+In an authorized private Telegram chat with memory enabled, you can ask
+the agent to remember, correct or forget a note. The model can propose
+one change per turn. Review the text in Telegram and confirm or cancel.
+Only the latest proposal in the chat is valid. It expires after ten minutes
+or a restart. A change to the saved notes invalidates the preview.
+
+| Tool | Input | Effect after confirmation |
+| --- | --- | --- |
+| `memory_save` | `content`, optional `kind` | Adds a note with normal importance. The default kind is `fact`. |
+| `memory_update` | `id`, `content` | Replaces one note and refreshes its date and keys. Keeps its kind, pin, importance and expiry. |
+| `memory_delete` | `id` | Removes one note. |
+
+Updates and deletes require an ID returned by `memory_search` in the
+same task. New content must fit on one line within 2000 UTF-8 bytes.
+Duplicate content, unsafe text and changes that would evict other notes
+are rejected. Groups, scheduled tasks, Companion and Learning Share have
+no access to these three tools.
+
+The turn proposing a change stays in short-term history and skips the
+digest journal, including when cancelled. Deleting a note leaves chat
+history, existing journal records and Telegram messages intact. The
+digest and compaction check the last 256 fingerprints of deleted or
+replaced notes, including keyword deletions. This catches repeats with
+minor formatting changes. Paraphrases can still return. Explicitly saving
+or pinning the note again allows that text back. A full `/forget` clears
+the fingerprints and operation history.
+
 ## 5. Commands and budgets cheat sheet
 
 ```text
 short history ..... one topic, 12 turns / 32 KB, /new clears it
 chat memory ....... whole chat, shared by topics
   /memory ......... show notes + budgets + journal age + retries + loss
+  /memory history   last 64 confirmed tool changes, UTC times and IDs only
   /remember <note>  pin one lasting fact, top importance, never auto-dropped
   /forget [word] .. with a word deletes matches only, bare clears all memory
 ```

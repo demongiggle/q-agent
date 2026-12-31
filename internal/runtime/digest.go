@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -308,6 +309,13 @@ func (r *Runtime) digestChat(ctx context.Context, key string, rec state.ChatReco
 				continue
 			}
 		}
+		if len(mem.Suppressed) > 0 {
+			lines := slices.DeleteFunc(strings.Split(s, "\n"), mem.Suppresses)
+			s = strings.TrimSpace(strings.Join(lines, "\n"))
+			if s == "" {
+				continue
+			}
+		}
 		bulletParts = append(bulletParts, s)
 	}
 	if len(bulletParts) > 0 {
@@ -316,6 +324,7 @@ func (r *Runtime) digestChat(ctx context.Context, key string, rec state.ChatReco
 		joined := strings.Join(bulletParts, "\n")
 		fresh = append(fresh, state.MemoryEntry{Date: date, Text: joined, Kind: "fact", Keys: state.ExtractMemoryKeys(joined), Importance: 3})
 	}
+	fresh = slices.DeleteFunc(fresh, func(e state.MemoryEntry) bool { return mem.Suppresses(e.Text) })
 	if len(fresh) == 0 {
 		// The prompt allows "an array of 0-8 objects": [] validly means the
 		// batch had no lasting facts (small talk, one-off output). The

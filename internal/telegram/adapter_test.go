@@ -175,6 +175,7 @@ func TestModelsAddressingAndCallbackNormalization(t *testing.T) {
 		want    bool
 	}{
 		{"valid", &User{ID: 1}, &Message{ID: 2, Chat: Chat{ID: 10, Type: "private"}, From: &bot}, "models:abc:p:0", true},
+		{"memory", &User{ID: 1}, &Message{ID: 2, Chat: Chat{ID: 10, Type: "private"}, From: &bot}, "memory:abc:apply:0", true},
 		{"bot click", &User{ID: 1, IsBot: true}, &Message{From: &bot}, "models:abc:p:0", false},
 		{"inline message", &User{ID: 1}, nil, "models:abc:p:0", false},
 		{"other bot", &User{ID: 1}, &Message{From: &User{ID: 88}}, "models:abc:p:0", false},
