@@ -420,10 +420,10 @@ are required.
 
 ## 4. Tools the model can call
 
-Local (six): `read`, `list`, `search` (Go regexp, no symlink following,
+Local tools include `read`, `list`, `search` (Go regexp, no symlink following,
 skips files > 2 MiB), `write`, `edit` (exactly one unique match), `shell`
 (`/bin/sh -c`, per-command directory and timeout). Output capped at 8 KiB
-with `[output truncated]`; file edits capped at 8 MiB. Plain `apt-get
+with `[output truncated]`; the single-file `edit` limit is 8 MiB. Plain `apt-get
 install` persists in sandbox mode.
 
 Host shells with output that hit `shell_timeout` reply with the last 3 lines
@@ -447,6 +447,52 @@ and initial output after `yield_ms` (default 1000 ms, 0–60000). Ordinary
 synchronous shells keep their timeout behavior. The `process` tool drives
 sessions: `list`, `read` (including `view:"screen"`), `write`, `keys`,
 `resize`, `wait`, `terminate`. See below.
+
+### Workspace patterns and multi-file edits
+
+Both tools accept paths relative to the chat workspace, even in host mode.
+They reject absolute paths and parent traversal. The existing host shell
+and file tools retain their normal service account permissions.
+
+Use `glob` with `{"pattern":"src/**/*.go","limit":50}`. A whole `**`
+component matches zero or more path components. Other components use
+Go's case-sensitive `path.Match` syntax with slash separators and no
+backslash escapes. Only regular files are returned. Symlinks are skipped.
+Set `include_hidden` to true to include dot files and dot directories.
+The pattern limit is 512 bytes and 32 components. The result contains
+sorted relative paths. A `truncated` flag marks the file limit (default
+and maximum 100), 8 KiB output budget or 50,000-entry traversal cap.
+
+Read targets before asking for `apply_patch`. For example, after checking
+that both files contain one copy of the old value, use
+
+```json
+{
+  "edits": [
+    {"path":"src/version.go","old_text":"v1.2.0","new_text":"v1.2.1"},
+    {"path":"README.md","old_text":"v1.2.0","new_text":"v1.2.1"}
+  ]
+}
+```
+
+Each request accepts up to eight distinct existing files and 128 KiB
+of JSON arguments. Use one nonempty, unique span per file. Matching
+is byte-exact, including spaces and CRLF. An empty replacement deletes
+the span. Both original and resulting files must be UTF-8 text without
+NUL bytes, at most 2 MiB each. Linux file locks and /proc are required.
+Symlinks, multiple hard links, read-only files and set-ID files are refused.
+
+The worker locks every target and checks all edits before writing.
+It rechecks identity and content before each write and verifies the batch
+afterwards. A successful file is marked `updated`. A failed preflight
+leaves targets `not_written` or `rejected`. A concurrent change can cause
+a `conflict`. After a mid-batch failure the worker tries to restore the
+original bytes and reports `restored` or `verify_manually` for each file
+it tried to write. Re-read affected files before retrying.
+
+Writes are in place. Locks are advisory and cannot exclude unrelated
+editors. A crash, forced worker termination or concurrent write can leave
+partial changes. Keep backups or use version control for important edits.
 
 ### Interactive process sessions
 

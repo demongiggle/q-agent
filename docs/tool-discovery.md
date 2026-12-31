@@ -27,7 +27,7 @@ tasks that regularly use deferred tools may cost more with discovery on.
 ## How a task uses tools
 
 The provider receives the usual file, shell, process and web tools, plus
-`memory_search`, [`update_plan`](tasks.md) and [`send_file`](file-delivery.md) where eligible. Other authorized tools, including MCP,
+`memory_search`, [`update_plan`](tasks.md) and [`send_file`](file-delivery.md) where eligible. Other authorized tools, including MCP, [glob and apply_patch](operations.md#workspace-patterns-and-multi-file-edits),
 media uploads, [transcript lookup](memory.md#searchable-transcripts), schedules, approval requests, memory changes and learning recall, are available on demand.
 MCP connection and catalog setup still happen at task startup.
 
@@ -54,16 +54,16 @@ Tool-free background flows stay tool-free.
 
 The test uses the real provider adapters against local scripted servers.
 It lists schedules with a fully enabled private-chat toolbox, first with
-34 built-ins for a text-only model and then with 40 extra synthetic MCP-style schemas. With this catalog, auto enables discovery in both cases. Both
+36 built-ins for a text-only model and then with 40 extra synthetic MCP-style schemas. With this catalog, auto enables discovery in both cases. Both
 modes receive the same final result. Each discovery run searches once,
 then invokes the tool. The native run calls it directly.
 
 | Provider | Extra tools | Schema tokens per request, native → discovery | Total request tokens, native → discovery |
 | --- | ---: | ---: | ---: |
-| SIWC WebSocket | 0 | 4024 → 1618 | 11359 → 10174 |
-| SIWC WebSocket | 40 | 6264 → 1618 | 15839 → 10174 |
-| OpenAI Chat Completions | 0 | 4091 → 1645 | 11521 → 10611 |
-| OpenAI Chat Completions | 40 | 6411 → 1645 | 16161 → 10611 |
+| SIWC WebSocket | 0 | 4280 → 1618 | 11871 → 10189 |
+| SIWC WebSocket | 40 | 6520 → 1618 | 16351 → 10189 |
+| OpenAI Chat Completions | 0 | 4351 → 1645 | 12041 → 10626 |
+| OpenAI Chat Completions | 40 | 6671 → 1645 | 16681 → 10626 |
 
 The request count rose from two to three. The SIWC test verified
 `previous_response_id` and one new input item on every continuation

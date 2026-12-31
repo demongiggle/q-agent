@@ -66,7 +66,7 @@ Full rules in [operations](docs/operations.md#3-talking-to-the-bot).
 
 - Telegram: private chats, groups (mention or reply), topics with separate histories.
 - Models: Ollama, OpenAI, OpenCode Go, ChatGPT subscription; per-chat `/provider`, `/model`, `/think`, `/max_steps`.
-- Tools: `read`, `list`, `search`, `write`, `edit`, `shell` with capped output.
+- Find files with [`glob` and edit multiple files with `apply_patch`](docs/operations.md#workspace-patterns-and-multi-file-edits). The toolbox also includes `read`, `list`, `search`, `write`, `edit` and `shell`.
 - Web: `web_search` (DuckDuckGo, no key), `web_fetch` (text-only, no JS/login).
 - Schedules: one-time reminders and daily/weekly/monthly/yearly agent tasks by asking; list, edit, pause, resume or delete in chat.
 - Memory: short-term context per topic plus nightly notes per chat (`/memory`, `/forget`).

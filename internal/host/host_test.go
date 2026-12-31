@@ -211,8 +211,8 @@ func TestHostShellCleanup(t *testing.T) {
 func TestHostToolSchemas(t *testing.T) {
 	runner := &Runner{Options: localtools.Options{WorkingDir: "/host/chat"}}
 	hostTools, sandboxTools := runner.Schemas(), localtools.Schemas()
-	if len(hostTools) != 9 {
-		t.Fatal("six local tools, process sessions and two web tools required")
+	if len(hostTools) != 11 || len(sandboxTools) != len(hostTools) {
+		t.Fatal("eight local tools, process sessions and two web tools required")
 	}
 	for i := range hostTools {
 		if hostTools[i].Name != sandboxTools[i].Name || strings.Contains(hostTools[i].Description, "sandbox") {
@@ -242,5 +242,38 @@ func TestHostWebFetch(t *testing.T) {
 	out, err := execute(t, runner, context.Background(), "web_fetch", map[string]string{"url": server.URL})
 	if err != nil || !strings.Contains(out, "readable web content") {
 		t.Fatalf("host fetch: %s %v", out, err)
+	}
+}
+
+func TestHostWorkspacePatch(t *testing.T) {
+	dir := t.TempDir()
+	work := filepath.Join(dir, "work")
+	if err := os.Mkdir(work, 0700); err != nil {
+		t.Fatal(err)
+	}
+	runner := &Runner{Options: localtools.Options{WorkingDir: work}}
+	for _, p := range []string{filepath.Join(dir, "outside"), filepath.Join(work, "inside")} {
+		if err := os.WriteFile(p, []byte("old"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(dir, filepath.Join(work, "link")); err != nil {
+		t.Fatal(err)
+	}
+	found, err := execute(t, runner, t.Context(), "glob", map[string]string{"pattern": "**"})
+	if err != nil || found != `{"files":["inside"],"truncated":false}` {
+		t.Fatal(found, err)
+	}
+	for _, p := range []string{"../outside", filepath.Join(dir, "outside"), "link/outside", "inside"} {
+		data, _ := json.Marshal(map[string]any{"edits": []map[string]string{{"path": p, "old_text": "old", "new_text": "new"}}})
+		_, err := runner.Execute(t.Context(), llm.ToolCall{Name: "apply_patch", Arguments: data})
+		if (err == nil) != (p == "inside") {
+			t.Fatal(p, err)
+		}
+	}
+	for file, want := range map[string]string{"outside": "old", "work/inside": "new"} {
+		if b, err := os.ReadFile(filepath.Join(dir, file)); err != nil || string(b) != want {
+			t.Fatal(file, err)
+		}
 	}
 }

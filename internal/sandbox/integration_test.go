@@ -73,6 +73,20 @@ func TestIntegrationIsolationAndPackages(t *testing.T) {
 		}
 		return out
 	}
+	shell(rootA, "mkdir -p /workspace/demo; printf old > /workspace/demo/change.txt; ln -s /etc /workspace/demo/link")
+	if got, err := run(rootA, "glob", map[string]string{"pattern": "demo/**/*.txt"}); err != nil || !strings.Contains(got, "demo/change.txt") {
+		t.Fatal(got, err)
+	}
+	patch := func(name string) error {
+		_, err := run(rootA, "apply_patch", map[string]any{"edits": []map[string]string{{"path": name, "old_text": "old", "new_text": "new"}}})
+		return err
+	}
+	if err := patch("demo/change.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if shell(rootA, "cat /workspace/demo/change.txt") != "new" || patch("../etc/passwd") == nil || patch("demo/link/passwd") == nil {
+		t.Fatal("sandbox patch boundary")
+	}
 	t.Setenv("Q_AGENT_TEST_SECRET", "must-never-be-in-sandbox")
 	t.Setenv("TELEGRAM_BOT_TOKEN", "must-never-be-in-sandbox")
 	start = time.Now()
