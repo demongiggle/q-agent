@@ -59,6 +59,9 @@ func (t *taskTools) SystemPrompt() string {
 }
 
 func taskRead(call llm.ToolCall) bool {
+	if slices.Contains(conversationNames, call.Name) {
+		return true
+	}
 	switch call.Name {
 	case "list", "read", "search", "web_search", "web_fetch", viewImageName, memorySearchName, scheduleListName:
 		return true

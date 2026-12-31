@@ -281,6 +281,9 @@ func (s *Store) Reset(key string) error {
 	if err := s.recoverHistory(); err != nil {
 		return err
 	}
+	if err := s.resetTranscriptLocked(key); err != nil {
+		return err
+	}
 	return s.atomic(s.path(key), Conversation{})
 }
 func (s *Store) Queue(route platform.Message, parts []string) error {

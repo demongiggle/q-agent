@@ -86,6 +86,11 @@ func (s *Store) recoverExchange(key string, mem *ChatMemory) error {
 	if err := s.atomic(s.path(mem.Intent.Key), mem.Intent.Conversation); err != nil {
 		return err
 	}
+	if turn := mem.Intent.Transcript; turn != nil {
+		if _, err := s.transcriptsLocked(key, time.Now(), turn, nil); err != nil {
+			return err
+		}
+	}
 	mem.Intent = nil
 	return s.writeMemory(key, *mem)
 }
@@ -208,6 +213,7 @@ func (s *Store) CommitExchange(route platform.Message, sourceID string, c Conver
 	// may drop pairs, but the journal must never lose the new exchange.
 	base := strings.ToValidUTF8(s.policy.Text(redaction.Persistence, sourceTranscript(c.Pairs[len(c.Pairs)-1])), "�")
 	at = at.UTC()
+	turn := s.newTranscript(route, sourceID, c.Pairs[len(c.Pairs)-1], at)
 	// Pre-truncate with a placeholder sequence; the in-lock check below only
 	// adjusts for a few digits of sequence growth.
 	preTruncated, _, _ := truncateSourceTranscript(base, sourceID, route.TopicID, at, 0)
@@ -257,7 +263,7 @@ func (s *Store) CommitExchange(route platform.Message, sourceID string, c Conver
 	mem.Route = platform.Message{Platform: route.Platform, ChatID: route.ChatID, UserID: route.UserID}
 	s.boundPending(key, &mem, mem.Route)
 	mem.LastSourceID = sourceID
-	mem.Intent = &ExchangeIntent{Key: route.ConversationKey(), Conversation: cleaned}
+	mem.Intent = &ExchangeIntent{Transcript: turn, Key: route.ConversationKey(), Conversation: cleaned}
 	if err := s.writeMemory(key, mem); err != nil {
 		return err
 	}

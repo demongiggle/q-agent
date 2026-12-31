@@ -76,7 +76,7 @@ func (r *Runtime) forgetMemory(m platform.Message) error {
 	delete(r.digestRetries, m.WorkspaceKey())
 	r.mu.Unlock()
 	r.logf("[MEMORY] Notes and pending sources cleared | update=%d", m.UpdateID)
-	return r.reply(m, "Long-term memory and pending sources cleared for this entire chat (all topics). History, files, schedules, and settings retained. Running tasks may add new memory sources when they finish.")
+	return r.reply(m, "Long-term memory, pending sources and searchable transcripts cleared for this entire chat (all topics). Short-term history, files, schedules, and settings retained. Running tasks may add new memory sources when they finish.")
 }
 
 // memoryCommand routes /memory, /remember, and /forget (bare or keyword).
