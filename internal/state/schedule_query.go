@@ -106,7 +106,7 @@ func schedulePreviewText(text string) string {
 // done: they must not linger as "live" and must not be re-created.
 func isLiveSchedule(v Schedule) bool {
 	if v.Repeat == "once" {
-		return !v.NextRunAt.IsZero()
+		return v.Paused || !v.NextRunAt.IsZero()
 	}
 	return true
 }
@@ -291,7 +291,9 @@ func (s *Store) ScheduleLedgerText(owner platform.Message) string {
 		}
 		for _, v := range shown {
 			next := v.NextRunAt.UTC().Format(time.RFC3339)
-			if v.NextRunAt.IsZero() {
+			if v.Paused {
+				next = "paused"
+			} else if v.NextRunAt.IsZero() {
 				next = "done"
 			}
 			fmt.Fprintf(&b, "- %s | %s %s | next %s | %s\n", v.ID, v.Kind, v.Repeat, next, schedulePreviewText(v.Text))

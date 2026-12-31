@@ -148,7 +148,7 @@ func TestScheduleToolsCreateListDeleteScopeAndSystemPrompt(t *testing.T) {
 	if !strings.Contains(prompt, "Current time:") || !strings.Contains(prompt, "schedule_create") {
 		t.Fatal("missing scheduling guidance")
 	}
-	if len(tools.Schemas()) != 3 {
+	if len(tools.Schemas()) != 6 {
 		t.Fatal("missing schemas")
 	}
 	args, _ := json.Marshal(map[string]string{"kind": "reminder", "text": "keyboard", "at": time.Now().Add(time.Hour).Format(time.RFC3339), "repeat": "daily", "timezone": "Asia/Taipei"})
@@ -348,5 +348,43 @@ func TestNonForumGroupHandleCollapsesLegacyTopicSchedule(t *testing.T) {
 	}
 	if live := r.Store.LiveSchedules(flat); len(live) != 0 {
 		t.Fatalf("expected 0 live schedules remaining, got %d", len(live))
+	}
+}
+
+func TestScheduleControlsTools(t *testing.T) {
+	r, _, _ := fixture(t)
+	m := input(1, -10, 7, 1, "edit")
+	tools := &scheduleTools{base: noTools{}, runtime: r, owner: m}
+	v, err := r.Store.CreateSchedule(state.Schedule{Route: m, Kind: "reminder", Text: "old", At: time.Now().Add(2 * time.Hour), Timezone: "UTC", Repeat: "daily"}, time.Now())
+	must(t, err)
+	raw := `{"id":"` + v.ID + `"}`
+	for _, name := range []string{schedulePauseName, scheduleUpdateName, scheduleListName, scheduleResumeName} {
+		args := raw
+		if name == scheduleUpdateName {
+			args = `{"id":"` + v.ID + `","text":"new","timezone":"Asia/Taipei","repeat":"weekly","at":"` + time.Now().Add(time.Hour).Format(time.RFC3339) + `"}`
+		}
+		if name == scheduleListName {
+			args = "{}"
+		}
+		got, err := tools.Execute(t.Context(), discoveryCall(name, args))
+		must(t, err)
+		if name == scheduleResumeName {
+			if !strings.Contains(got, `"status":"active"`) || strings.Contains(got, `"next_run_at":null`) {
+				t.Fatal(got)
+			}
+		} else if !strings.Contains(got, `"status":"paused"`) || !strings.Contains(got, `"next_run_at":null`) {
+			t.Fatal(got)
+		}
+		if name == scheduleListName && !strings.Contains(got, `"text":"new"`) {
+			t.Fatal(got)
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := tools.Execute(ctx, discoveryCall(schedulePauseName, raw)); err == nil {
+		t.Fatal("cancelled")
+	}
+	if _, err := tools.Execute(t.Context(), discoveryCall(scheduleUpdateName, `{"id":"`+v.ID+`","kind":"agent"}`)); err == nil {
+		t.Fatal("changed kind")
 	}
 }

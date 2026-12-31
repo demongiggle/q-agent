@@ -54,16 +54,16 @@ Tool-free background flows stay tool-free.
 
 The test uses the real provider adapters against local scripted servers.
 It lists schedules with a fully enabled private-chat toolbox, first with
-22 built-ins for a text-only model and then with 40 extra synthetic MCP-style schemas. Both
+25 built-ins for a text-only model and then with 40 extra synthetic MCP-style schemas. With this catalog, auto enables discovery in both cases. Both
 modes receive the same final result. Each discovery run searches once,
 then invokes the tool. The native run calls it directly.
 
 | Provider | Extra tools | Schema tokens per request, native → discovery | Total request tokens, native → discovery |
 | --- | ---: | ---: | ---: |
-| SIWC WebSocket | 0 | 2775 → 1444 | 8655 → 9343 |
-| SIWC WebSocket | 40 | 5015 → 1444 | 13135 → 9343 |
-| OpenAI Chat Completions | 0 | 2818 → 1469 | 8769 → 9774 |
-| OpenAI Chat Completions | 40 | 5138 → 1469 | 13409 → 9774 |
+| SIWC WebSocket | 0 | 3026 → 1444 | 9197 → 9403 |
+| SIWC WebSocket | 40 | 5266 → 1444 | 13677 → 9403 |
+| OpenAI Chat Completions | 0 | 3075 → 1469 | 9323 → 9834 |
+| OpenAI Chat Completions | 40 | 5395 → 1469 | 13963 → 9834 |
 
 The request count rose from two to three. The SIWC test verified
 `previous_response_id` and one new input item on every continuation

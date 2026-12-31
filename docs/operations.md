@@ -303,6 +303,20 @@ Just ask, e.g. “Remind me today at 12:30 Asia/Taipei…” or “Every Monday 
 <id>`. A reminder replays your text; an agent task runs the model with your
 chat's current provider, mode, files, and history.
 
+- Ask to pause, resume, or edit a reminder in the topic where you
+  created it. Use `schedule_list` to identify the ID and check the result.
+  Paused schedules remain listed with `status: paused` and a null
+  `next_run_at`. They still count toward the live schedule limit.
+- `schedule_update` takes the ID and one or more of `text`, `at`, `repeat`
+  and `timezone`. It preserves the ID, owner, destination, kind, history
+  and pause state. Provide the full replacement text. Changing just the
+  timezone preserves the local clock. Supply a future `at` for a new
+  anchor or to replace an expired one-shot.
+- `schedule_pause` and actual edits cancel queued occurrences and retries.
+  An attempt already in progress can finish once. Completed replies still
+  arrive. `schedule_resume` schedules the first future occurrence without
+  replaying missed slots. Repeating a pause or resume has no extra effect.
+  Deleted schedules cannot be resumed.
 - Times are RFC3339 with explicit offset plus an IANA timezone;
   daily/weekly/monthly/yearly use local wall time (monthly clamps short
   months to the last day, yearly maps Feb 29 to Feb 28 outside leap years).
@@ -423,9 +437,9 @@ deadline, TLS verified). In sandbox mode they run inside the worker with
 the rootfs DNS/CA certs. Results are untrusted reference data — cite source
 URLs. `search` is local files; `web_search` is the web.
 
-Host-managed (three, both modes): `schedule_create`, `schedule_list`,
-`schedule_delete` — see §3. The model never handles cron or destinations
-directly; schedules always return to their creating chat/topic.
+Both modes support `schedule_create`, `schedule_list`, `schedule_update`,
+`schedule_pause`, `schedule_resume` and `schedule_delete` (see §3).
+The host routes scheduled work to the original chat and topic.
 
 Interactive sessions (both modes): `shell` with `pty:true` (terminal) or
 `background:true` (pipe) starts a task-scoped session returning `session_id`
