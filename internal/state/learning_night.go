@@ -14,18 +14,20 @@ import (
 	"unicode"
 
 	"q-agent/internal/learning"
+	"q-agent/internal/platform"
 )
 
 type learningNight struct {
-	Window          string `json:"window,omitempty"`
-	FreshnessWindow string `json:"freshness_window,omitempty"`
-	DeferredWindow  string `json:"deferred_window,omitempty"`
-	DiscoveryWindow string `json:"discovery_window,omitempty"`
-	Automatic       bool   `json:"automatic,omitempty"`
-	StagedPartition string `json:"staged_partition,omitempty"`
-	StagedQuery     string `json:"staged_query,omitempty"`
-	Pending         string `json:"pending_run_id,omitempty"`
-	Active          string `json:"active_run_id,omitempty"`
+	Managed         []managedTopic `json:"managed,omitempty"`
+	Window          string         `json:"window,omitempty"`
+	FreshnessWindow string         `json:"freshness_window,omitempty"`
+	DeferredWindow  string         `json:"deferred_window,omitempty"`
+	DiscoveryWindow string         `json:"discovery_window,omitempty"`
+	Automatic       bool           `json:"automatic,omitempty"`
+	StagedPartition string         `json:"staged_partition,omitempty"`
+	StagedQuery     string         `json:"staged_query,omitempty"`
+	Pending         string         `json:"pending_run_id,omitempty"`
+	Active          string         `json:"active_run_id,omitempty"`
 }
 
 func loadLearningNight(path string) (learningNight, error) {
@@ -38,7 +40,7 @@ func loadLearningNight(path string) (learningNight, error) {
 		return night, err
 	}
 	defer f.Close()
-	const limit = 4096
+	const limit = 4096 + maxManaged*256
 	data, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil {
 		return night, err
@@ -51,6 +53,14 @@ func loadLearningNight(path string) (learningNight, error) {
 		(night.StagedQuery != "" && (!night.Automatic || len(night.StagedQuery) > 512 ||
 			night.Active != automaticResearchID("run", night.stagedKey(), night.StagedQuery))) {
 		return learningNight{}, fmt.Errorf("invalid overnight learning queue")
+	}
+	if len(night.Managed) > maxManaged {
+		return learningNight{}, learning.ErrDenied
+	}
+	for _, m := range night.Managed {
+		if !learningScopeKey.MatchString(m.Chat) || !auditID.MatchString(m.ID) {
+			return learningNight{}, learning.ErrDenied
+		}
 	}
 	for _, date := range []string{night.Window, night.FreshnessWindow, night.DeferredWindow, night.DiscoveryWindow} {
 		if _, err := time.Parse(time.DateOnly, date); date != "" && err != nil {
@@ -137,8 +147,9 @@ func (night *learningNight) clearActive() {
 
 // NightTopicDiscovery identifies which chats can supply or resume automatic research.
 type NightTopicDiscovery struct {
-	Eligible []learning.Partition
-	Queries  func(context.Context) (learning.Partition, []string, error)
+	ManagedChats []platform.Message
+	Eligible     []learning.Partition
+	Queries      func(context.Context) (learning.Partition, []string, error)
 }
 
 // RunScheduledResearchWithDiscovery considers local topic discovery after any
@@ -173,7 +184,7 @@ func (c *LearningCoordinator) RunScheduledResearchWithDiscovery(ctx context.Cont
 	if id == "" {
 		id = night.Pending
 	}
-	if id == "" && discover != nil && search != nil && allow != nil && night.DiscoveryWindow < window {
+	if id == "" && discover != nil && discover.Queries != nil && search != nil && allow != nil && night.DiscoveryWindow < window {
 		night.DiscoveryWindow = window
 		if err := Atomic(path, night); err != nil {
 			return err
@@ -230,7 +241,7 @@ func (c *LearningCoordinator) RunScheduledResearchWithDiscovery(ctx context.Cont
 	}
 	run, err := c.readAuthorizedResearch(ctx, cfg, id, allow)
 	var policyAuditErr error
-	if errors.Is(err, learning.ErrDenied) || (err == nil && (search == nil || (night.Automatic && (night.StagedQuery != "" || !autoAllowed(run.PartitionKey))))) {
+	if errors.Is(err, learning.ErrDenied) || (err == nil && (search == nil || !night.managedAllowed(id, run.PartitionKey, cfg, discover) || (night.Automatic && (night.StagedQuery != "" || !autoAllowed(run.PartitionKey))))) {
 		record, loadErr := c.load(id)
 		if loadErr != nil && !errors.Is(loadErr, os.ErrNotExist) {
 			return loadErr

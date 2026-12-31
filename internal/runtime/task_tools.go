@@ -63,7 +63,7 @@ func taskRead(call llm.ToolCall) bool {
 		return true
 	}
 	switch call.Name {
-	case "list", "read", "read_document", "search", "glob", "web_search", "web_fetch", viewImageName, memorySearchName, scheduleListName:
+	case "learning_list", "learning_status", "list", "read", "read_document", "search", "glob", "web_search", "web_fetch", viewImageName, memorySearchName, scheduleListName:
 		return true
 	case httpToolName:
 		var a apiArgs

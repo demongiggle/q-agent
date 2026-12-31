@@ -59,9 +59,9 @@ func (r *Runtime) runNightResearch(ctx context.Context, now time.Time, search le
 	if !cfg.Enabled || window == "" || cfg.Schedule.Window(now.Add(time.Minute)) != window {
 		return nil
 	}
-	discoverTopics := r.Providers != nil && (cfg.Permissions.IncludePrivateChats || cfg.Permissions.IncludeGroupChats)
+	eligibleChats := cfg.Permissions.IncludePrivateChats || cfg.Permissions.IncludeGroupChats
 	var chats []state.ChatRecordWithKey
-	if cfg.Schedule.IdleMinutes > 0 || discoverTopics {
+	if cfg.Schedule.IdleMinutes > 0 || eligibleChats {
 		chats, err = r.Store.ListChats()
 		if err != nil {
 			return err
@@ -91,14 +91,17 @@ func (r *Runtime) runNightResearch(ctx context.Context, now time.Time, search le
 	workCtx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	var discover *state.NightTopicDiscovery
-	if discoverTopics {
+	if eligibleChats {
 		discover = &state.NightTopicDiscovery{}
 		for _, chat := range chats {
 			route := chat.WorkspaceRoute()
 			if r.learningDiscoveryAllowed(route) {
+				discover.ManagedChats = append(discover.ManagedChats, route)
 				discover.Eligible = append(discover.Eligible, state.ChatResearchPartition(cfg, route.Platform, route.ChatID))
 			}
 		}
+	}
+	if discover != nil && r.Providers != nil {
 		discover.Queries = func(ctx context.Context) (learning.Partition, []string, error) {
 			started := time.Now()
 			discoveryCtx, cancel := context.WithTimeout(ctx, 25*time.Second)

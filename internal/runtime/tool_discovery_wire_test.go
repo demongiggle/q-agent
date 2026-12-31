@@ -59,6 +59,8 @@ func testDiscoveryWire(t *testing.T, provider string, extra int, enabled, view b
 	r.Sink = &interactionSink{}
 	r.Config.HTTPAPI = map[string]config.HTTPEndpoint{"reports": {URL: "https://example.com/reports", ChatID: 1, UserID: 1, Methods: []string{"GET", "POST"}, QueryKeys: []string{"day"}, BearerEnv: "Q_AGENT_HTTP_REPORTS_TOKEN"}}
 	r.Learning.Enabled = true
+	r.Learning.Schedule.Enabled = true
+	r.Learning.Permissions.IncludePrivateChats = true
 	r.Learning.Recall.ChatEnabled = true
 	m := input(1, 1, 0, 1, "List my schedules")
 	m.MessageID = 10

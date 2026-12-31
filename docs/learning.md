@@ -33,6 +33,42 @@ key is ignored; remove it when upgrading. If the chat uses a hosted provider,
 eligible exchanges (including authorized passive group messages) go to that
 provider for topic selection.
 
+## Manage learning topics in chat
+
+With memory, learning and the relevant chat type enabled, interactive chats
+can manage explicitly requested topics. In a group, participants in the
+same thread share the list. Excluded threads cannot use these tools.
+Even with global note sharing, the management list stays local to the chat
+and thread. Resulting notes follow the configured learning isolation setting.
+These tools use the learning worker and leave Companion activity and quotas alone.
+
+* Ask “排入自學，研究日本北陸冬季降雪趨勢” to call
+  `learning_create({"topic":"日本北陸冬季降雪趨勢"})`. Use only public text
+  suitable for external search (up to 512 bytes). The tool returns the
+  current run, idle window, time zone and budget limits. Equivalent requests
+  ignore case, spacing and trailing question marks or periods.
+* `learning_list({})` shows previews and current IDs. Use
+  `learning_status({"id":"…"})` for the full topic, state, stop reason
+  and usage. A scheduled run can wait for another idle window.
+* `learning_verify({"id":"…"})` schedules a fresh search for a finished
+  topic. Use its new ID for subsequent operations. Previous notes, dated
+  sources and conflicting excerpts remain available under the usual recall
+  policy. Another search cannot guarantee agreement or establish truth.
+* `learning_delete({"id":"…"})` previews the topic and work affected.
+  Only the requesting user's Telegram confirmation removes the entry and
+  cancels unfinished work. Research history, notes and evidence remain.
+  This does not exclude the subject from future automatic discovery.
+
+Creating and rechecking require an enabled overnight schedule and an
+unblocked search service. Neither performs immediate research. Both use
+the existing single pending slot, behind any active work. If occupied,
+retry later. The worker checks chat access, exclusions and source policy
+again and charges the same per-question, per-run and daily budgets.
+The queue tracks up to eight topics per thread and 128 overall in
+`learning/night.json`. Remove finished entries to reclaim slots.
+Avoid downgrading with managed work queued. Older workers do not understand
+the chat authorization metadata.
+
 ## Preview a plan
 
 ```sh

@@ -54,6 +54,7 @@ func (t *memoryTools) Schemas() []llm.Tool {
 		"historical": map[string]any{"type": "boolean", "description": "Reduce recency bias for explicit questions about the past."},
 	}, "query")})
 	schemas = append(schemas, conversationSchemas()...)
+	schemas = append(schemas, t.learningManagementSchemas()...)
 	if t.canPropose() {
 		schemas = append(schemas, memoryChangeSchemas()...)
 		schemas = append(schemas, approvalSchema())
@@ -62,6 +63,9 @@ func (t *memoryTools) Schemas() []llm.Tool {
 }
 
 func (t *memoryTools) Execute(ctx context.Context, call llm.ToolCall) (string, error) {
+	if slices.Contains(learningManagementNames, call.Name) {
+		return t.manageLearning(ctx, call)
+	}
 	if slices.Contains(conversationNames, call.Name) {
 		return t.conversation(ctx, call)
 	}
