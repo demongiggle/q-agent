@@ -91,9 +91,9 @@ messages without mentions. Companion reads them within its recent window
 (12 hours by default). Opted-in group learning can use them for up to 48
 hours. Private chats use their interactive history.
 
-## 1. The three memories at a glance
+## 1. Memory stores at a glance
 
-Same data folder, three jobs. They differ in scope, lifetime, and who
+The stores share one data folder. They differ in scope, lifetime, and who
 reads them.
 
 ```text
@@ -123,11 +123,13 @@ reads them.
 | --- | --- | --- | --- | --- |
 | Short-term | one topic | past questions + final answers in order, plus follow-ups and one bounded interruption note | last 12 turns, 32 KB total | every task, replayed exactly |
 | Long-term | whole chat, shared by topics | distilled facts + not-yet-summarized journal | 32 KB notes on disk, 6 KB sent to model per task, 4 MB journal cap | filtered task context, interactive search and check-in style preferences |
+| [Searchable transcripts](#searchable-transcripts) | current topic | redacted interactive exchanges | 90 days, 512 turns and 2 MiB per chat | explicit history queries |
 | Recent taps + check-in runs | whole chat | overheard group messages with arrival time, last check-in drafts | 200 msgs / 32 KB, 12 h default companion window, 48 h learning window | companion decider and opted-in group learning |
 
-Scope rule: /new clears **one topic's** short history. /forget clears
-the **whole chat's** long-term notes and journal. Files, schedules, and
-other topics are untouched by either — except `schedule_delete` for a
+The /new command clears **one topic's** short history and searchable transcripts.
+A bare /forget clears the **whole chat's** long-term notes, journal and
+searchable transcripts. Both commands preserve files and schedules.
+A separate rule applies to `schedule_delete` for a
 recurring **agent** task, which also removes exactly/substring-matching
 long-term notes and pending journal sources for the deleted text (reminder
 and `once` deletes never scrub) so past discussion cannot resurrect a
@@ -139,6 +141,7 @@ On disk, under the data folder and outside every sandbox mount:
 ```text
 data-folder/
   conversations/<hash>.json   # which model + last turns of one topic
+  transcripts/<hash>.json     # searchable exchanges by chat and topic
   memory/<hash>.json          # notes + journal + position + notices
   recent.json                 # overheard group messages per chat
   companion_activity.json     # check-in runs, drafts, rate proof
@@ -408,3 +411,49 @@ doc, next to the decider input they bound.
 
 See [context composition](context.md) for how these notes and tails are
 ordered in the model request, and why stable beginnings cache well.
+
+## Searchable transcripts
+
+Ask “Which NAS models did we compare last month?” or “Show the original
+exchange about the NAS.” The agent can search the current Telegram chat
+and topic on demand. Members of an allowed group share that topic's
+history. The caller cannot specify another chat or topic. Scheduled jobs,
+Companion and Learning Share have no access to these tools. `memory_search`
+continues to search distilled notes across the chat.
+
+With `memory.enabled` on (the default), newly journaled interactive exchanges
+with an initiating Telegram message ID are saved under `transcripts/` in
+the state directory. Each record contains the user prompt as processed by
+the bot, follow-ups, the final answer, the topic, the initiating message ID
+and the UTC completion time. Redaction runs before storage and again at
+lookup. This is a partial record. There is no backfill from Telegram or
+short history. Commands, failures, schedules, memory edit attempts, binary
+attachments and tool traces are excluded. Disabling memory stops new
+collection and lookup but retains existing records.
+
+- `conversation_list` shows the newest five exchanges first.
+- `conversation_search` matches all space-separated query terms as
+  case-insensitive substrings. Both tools accept inclusive `from` and `to`
+  dates in YYYY-MM-DD format in the memory timezone. Pass `next_offset`
+  back as `offset` for the next page.
+- `conversation_read` takes the initiating `message_id`. Set `context` to
+  1 or 2 for adjacent previews on each side. Pass `next_offset` as
+  `offset` to continue reading a long exchange. Results are untrusted
+  reference data sent to the selected model and limited to 8 KiB.
+
+Each chat keeps up to 512 exchanges across all topics, 2 MiB of encoded
+records and 16 KiB of UTF-8 text per exchange. Previews and shortened
+records carry a `truncated` flag. Records older than 90 days are excluded
+and pruned on the next archive read or write. Inactive files may remain on
+disk until then. Lookup scans the bounded file without a separate index.
+
+Use `/new` to clear the current topic's transcript and short history.
+Use `/forget` without arguments to clear transcripts across all topics
+along with notes and pending sources. Short history survives `/forget`.
+A keyword only removes matching notes. A running task may add a new
+exchange when it finishes. These commands do not delete Telegram messages.
+
+If an archive cannot be decoded during a new write or recovery, the bot
+sets it aside with a `.corrupt` suffix and starts a fresh archive. The
+latest damaged copy is excluded from searches. A bare `/forget` removes
+it. A topic reset cannot selectively erase records from a damaged copy.

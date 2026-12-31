@@ -226,6 +226,7 @@ func (r *Runtime) run(ctx context.Context, m platform.Message, runID string) boo
 					// baseTools unchanged (no setup, no sessions).
 					reserved := []string{scheduleCreateName, scheduleListName, scheduleDeleteName, schedulePauseName, scheduleResumeName, scheduleUpdateName, learningRecallName, memorySearchName, memorySaveName, memoryUpdateName, memoryDeleteName, approvalName, viewImageName, toolSearchName, toolInvokeName}
 					reserved = append(reserved, taskNames...)
+					reserved = append(reserved, conversationNames...)
 					for _, spec := range uploadSpecs {
 						reserved = append(reserved, spec.name)
 					}

@@ -95,8 +95,9 @@ type SourceEvent struct {
 }
 
 type ExchangeIntent struct {
-	Key          string       `json:"key"`
-	Conversation Conversation `json:"conversation"`
+	Transcript   *TranscriptTurn `json:"transcript,omitempty"`
+	Key          string          `json:"key"`
+	Conversation Conversation    `json:"conversation"`
 }
 
 type MemoryLoss struct {
@@ -464,6 +465,16 @@ func (s *Store) ClearMemory(key string) error {
 		return err
 	}
 	if err := s.clearLearningRecentLocked(key); err != nil {
+		return err
+	}
+	if err := os.Remove(s.transcriptPath(key) + ".corrupt"); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if _, err := os.Stat(s.transcriptPath(key)); err == nil {
+		if err := s.atomic(s.transcriptPath(key), []TranscriptTurn{}); err != nil {
+			return err
+		}
+	} else if !os.IsNotExist(err) {
 		return err
 	}
 	mem.Epoch++

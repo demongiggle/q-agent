@@ -271,9 +271,9 @@ address the bot (`/status@your_bot`, `/status @your_bot`, or reply with
 | `/model <id\|default>` | Same as above as text command. |
 | `/think <level\|auto\|default>` | Thinking override for this chat. |
 | `/max_steps [n\|default]`, `/task_timeout <duration\|default>`, `/shell_timeout <duration\|default>`, `/settings [reset]` | Step, task, and shell limits / show or clear all overrides. Durations use Go syntax (`90s`, `10m`, `1h`). |
-| `/memory`, `/remember <note>`, `/forget [keyword]` | Show memory state / pin one lasting fact / clear notes + pending sources for the whole chat (keyword deletes matches only). Files, history, schedules stay. |
+| `/memory`, `/remember <note>`, `/forget [keyword]` | Show memory state / pin one lasting fact / clear notes, pending sources and [searchable transcripts](memory.md#searchable-transcripts) for the whole chat (keyword deletes matching notes only). Files, short history and schedules stay. |
 | `/companion` | Quiet check-ins for this chat: on by default, `/companion` shows buttons, `/companion on\|off\|default\|status` as text. Chat-wide. |
-| `/new` | Clear this topic's history. Files and schedules stay. |
+| `/new` | Clear this topic's short history and searchable transcripts. Files and schedules stay. |
 | `/cancel` | Stop this topic's task. Finished side effects stay. |
 | `/help` | Command list. |
 | `/update`, `/restart` | Admin only (`telegram.admin_user_ids`, must also be in `allowed_users`), private chat only, no active tasks. Summary here, details in [systemd guide](systemd.md#restart-and-update). |
