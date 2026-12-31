@@ -228,10 +228,7 @@ func (r *Runtime) run(ctx context.Context, m platform.Message, runID string) boo
 					schedules := &scheduleTools{base: mcpTools, runtime: r, owner: m}
 					memory := &memoryTools{scheduleTools: schedules, interactive: runID == ""}
 					base := &learningTools{base: memory, runtime: r, owner: m}
-					var tools agent.Tools = base
-					if r.Config.Limits.ToolDiscovery {
-						tools = &discoveryTools{learningTools: base}
-					}
+					tools := &discoveryTools{learningTools: base}
 					if setter, ok := interface{}(tools).(interface{ SetProcessHooks(process.Hooks) }); ok {
 						interimSequence := 0
 						setter.SetProcessHooks(process.Hooks{

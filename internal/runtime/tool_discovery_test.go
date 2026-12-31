@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"sync/atomic"
@@ -15,6 +16,7 @@ import (
 
 	"q-agent/internal/llm"
 	"q-agent/internal/localtools"
+	"q-agent/internal/redaction"
 	"q-agent/internal/state"
 )
 
@@ -135,7 +137,7 @@ func TestDiscoveryBoundedResults(t *testing.T) {
 	}
 }
 
-func TestDiscoveryRuntimeOptIn(t *testing.T) {
+func TestDiscoveryRuntimeModes(t *testing.T) {
 	r, _, _ := fixture(t)
 	p := &learningToolProvider{replies: []llm.Message{
 		{Content: "ok"},
@@ -146,7 +148,7 @@ func TestDiscoveryRuntimeOptIn(t *testing.T) {
 	r.Providers = func(state.Conversation) (llm.Provider, error) { return p, nil }
 	must(t, r.Handle(t.Context(), input(1, 1, 0, 1, "hello")))
 	r.Wait()
-	r.Config.Limits.ToolDiscovery = true
+	r.Config.Limits.ToolDiscovery = "always"
 	must(t, r.Handle(t.Context(), input(2, 1, 0, 1, "list reminders")))
 	r.Wait()
 	if len(p.requests) != 4 {
@@ -168,6 +170,7 @@ func TestDiscoveryRuntimeOptIn(t *testing.T) {
 
 func TestDiscoveryMCPLifecycle(t *testing.T) {
 	r, _, _ := fixture(t)
+	r.Config.Limits.ToolDiscovery = "always"
 	r.Config.MCP.Servers = map[string]config.MCPServer{"docs": {Enabled: true, Transport: "stdio"}}
 	server := mcp.NewServer(&mcp.Implementation{Name: "docs", Version: "1"}, nil)
 	type args struct {
@@ -199,5 +202,44 @@ func TestDiscoveryMCPLifecycle(t *testing.T) {
 	must(t, err)
 	if calls.Load() != 1 || !strings.Contains(result, "found 123") {
 		t.Fatal(result)
+	}
+}
+
+func TestAutoDiscoveryThresholds(t *testing.T) {
+	for _, tc := range []struct {
+		full, compact int
+		want          bool
+	}{
+		{0, 0, false}, {2999, 1000, false}, {3000, 2100, true}, {3000, 2101, false},
+		{4000, 2801, false}, {4001, 3000, true}, {5000, 5100, false},
+	} {
+		if got := autoDiscovery(tc.full, tc.compact); got != tc.want {
+			t.Errorf("full=%d compact=%d got %t", tc.full, tc.compact, got)
+		}
+	}
+}
+
+type lateCatalog struct{ discoveryBase }
+
+func (b *lateCatalog) StartTask(context.Context, *redaction.Policy) {
+	for i := 0; i < 4; i++ {
+		b.tools = append(b.tools, llm.Tool{Name: fmt.Sprintf("docs__item%d", i), Description: strings.Repeat("x", 5000)})
+	}
+}
+func (b *lateCatalog) CloseTask() {}
+
+func TestAutoDiscoveryAfterSetup(t *testing.T) {
+	r, _, _ := fixture(t)
+	base := &lateCatalog{}
+	base.tools = localtools.Schemas()
+	d := &discoveryTools{learningTools: &learningTools{base: base, runtime: r, owner: input(1, 1, 0, 1, "")}}
+	d.StartTask(t.Context(), nil)
+	defer d.CloseTask()
+	if !hasTool(d.Schemas(), toolSearchName) {
+		t.Fatal("ignored tools loaded at task setup")
+	}
+	base.tools = base.tools[:len(base.tools)-3]
+	if !hasTool(d.Schemas(), toolSearchName) {
+		t.Fatal("recomputed discovery mode during task")
 	}
 }

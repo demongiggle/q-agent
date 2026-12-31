@@ -43,6 +43,11 @@ func parseActiveTime(s string) (startMin, endMin int, err error) {
 }
 
 func validateLimits(c *Config) error {
+	switch c.Limits.ToolDiscovery {
+	case "auto", "always", "never":
+	default:
+		return fmt.Errorf("limits.tool_discovery must be auto, always or never")
+	}
 	if c.Limits.MaxSteps < 1 || c.Limits.MaxConcurrent < 1 || c.Limits.MaxConcurrent > 2 {
 		return fmt.Errorf("positive limits required; max_concurrent must be 1 or 2")
 	}

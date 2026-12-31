@@ -76,8 +76,9 @@ enabled = false
 base_image = "~/.local/share/q-agent/images/debian-trixie.tar"
 
 [limits]
-# Discover secondary tools on demand. A lookup uses one extra model step.
-# tool_discovery = false
+# Auto selects discovery for large tool catalogs after MCP setup.
+# A lookup uses one extra model step. Overrides: "always" or "never".
+# tool_discovery = "auto"
 max_steps = 8
 max_concurrent = 2
 task_timeout = "5m"

@@ -1,13 +1,24 @@
 # On-demand tool discovery
 
-Use this mode for large tool catalogs, especially when most tasks only
-need local files, a shell, web access or memory search. It is off by
-default. Set the following in the existing limits section and restart.
+The default is `auto`. No configuration change is needed. Each task
+estimates the cost of its authorized tool list after MCP setup and keeps
+the decision for that task. Permission checks and the research lock
+still apply on every call.
 
-```toml
-[limits]
-tool_discovery = true
-```
+| Estimated full catalog | Automatic behavior |
+| --- | --- |
+| Below 3,000 tokens | Keep all tools native |
+| 3,000 through 4,000 | Use discovery if the schema savings reach 30% |
+| Above 4,000 | Use discovery if the compact list is smaller |
+
+The estimate uses about 4.5 bytes per token of provider-neutral JSON,
+calibrated against the fixtures below. It includes both discovery tools
+in the compact list. Actual token counts depend on the model, language
+and wire format. No tokenizer download or provider call is needed.
+
+To override the default, set `tool_discovery = "always"` or
+`tool_discovery = "never"` under `[limits]` and restart. Legacy TOML
+booleans `true` and `false` still select those respective modes.
 
 A lookup consumes a model step and shares the existing task timeout and
 `max_steps` limit. There is no automatic step increase. Small catalogs or

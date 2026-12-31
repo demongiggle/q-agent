@@ -57,10 +57,17 @@ func testDiscoveryWire(t *testing.T, provider string, extra int, enabled bool) {
 	}
 	memory := &memoryTools{scheduleTools: &scheduleTools{base: base, runtime: r, owner: m}, interactive: true}
 	all := &learningTools{base: memory, runtime: r, owner: m}
-	var toolbox agent.Tools = all
+	toolbox := &discoveryTools{learningTools: all}
+	// The default should keep the built-ins native and defer the larger
+	// catalog. Only override it for the two opposite comparison cases.
+	if enabled && extra == 0 {
+		r.Config.Limits.ToolDiscovery = "always"
+	}
+	if !enabled && extra > 0 {
+		r.Config.Limits.ToolDiscovery = "never"
+	}
 	calls := []llm.ToolCall{discoveryCall(scheduleListName, "{}")}
 	if enabled {
-		toolbox = &discoveryTools{learningTools: all}
 		calls = []llm.ToolCall{discoveryCall(toolSearchName, `{"query":"schedule_list"}`), discoveryCall(toolInvokeName, `{"name":"schedule_list","arguments":{}}`)}
 	}
 	for i := range calls {
