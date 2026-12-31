@@ -26,6 +26,7 @@ var uploadSpecs = []struct{ name, kind, formats string }{
 type uploadTools struct {
 	*memoryTools
 	interactionState
+	api       apiState
 	taskID    string
 	root      string
 	queued    map[[32]byte]bool
@@ -38,6 +39,9 @@ func (t *uploadTools) enabledForUpload() bool {
 
 func (t *uploadTools) SystemPrompt() string {
 	prompt := t.memoryTools.SystemPrompt()
+	if len(t.apiSchemas()) > 0 {
+		prompt += "\nUse http_request for configured API endpoints only at the user’s request. Inspect the status code. Never retry an uncertain write."
+	}
 	if !t.enabledForUpload() {
 		return prompt
 	}
@@ -46,6 +50,7 @@ func (t *uploadTools) SystemPrompt() string {
 
 func (t *uploadTools) Schemas() []llm.Tool {
 	tools := append(t.memoryTools.Schemas(), t.interactionSchemas()...)
+	tools = append(tools, t.apiSchemas()...)
 	if !t.enabledForUpload() {
 		return tools
 	}
@@ -60,6 +65,9 @@ func (t *uploadTools) Schemas() []llm.Tool {
 }
 
 func (t *uploadTools) Execute(ctx context.Context, call llm.ToolCall) (string, error) {
+	if call.Name == httpToolName {
+		return t.httpRequest(ctx, call)
+	}
 	if slices.Contains(interactionNames, call.Name) {
 		return t.interact(ctx, call)
 	}

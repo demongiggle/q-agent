@@ -261,3 +261,15 @@ enabled = false
 # url = "https://mcp.example.com/mcp"
 # connect_timeout = "10s"
 # call_timeout = "60s"
+
+# Optional http_request tool. Each entry grants one user one fixed HTTPS
+# route in one chat and topic. Use a read-only endpoint for GET or HEAD.
+# See docs/http-api.md. Keep the bearer token outside this file.
+# [http_api.reports]
+# url = "https://api.example.com/v1/reports"
+# chat_id = 123456789
+# user_id = 123456789
+# topic_id = 0
+# methods = ["GET", "POST"]
+# query_keys = ["day"]
+# bearer_env = "Q_AGENT_HTTP_REPORTS_TOKEN"

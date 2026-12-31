@@ -28,7 +28,7 @@ type LearningFetch struct {
 
 func (f LearningFetch) Fetch(ctx context.Context, uri string, maxBytes int64) (learning.FetchedDocument, learning.Budget, error) {
 	client := newWebClient()
-	client.Transport.(*http.Transport).DialContext = dialPublicLearning
+	client.Transport.(*http.Transport).DialContext = DialPublicHTTPS
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return f.fetch(ctx, client, uri, maxBytes)
 }
@@ -370,7 +370,8 @@ func learningRobotsOptOut(value string) bool {
 	return false
 }
 
-func dialPublicLearning(ctx context.Context, _ string, addr string) (net.Conn, error) {
+// DialPublicHTTPS resolves once and connects only to a public IPv4 address on port 443.
+func DialPublicHTTPS(ctx context.Context, _ string, addr string) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil || port != "443" {
 		return nil, learning.ErrDenied
@@ -391,6 +392,7 @@ func dialPublicLearning(ctx context.Context, _ string, addr string) (net.Conn, e
 var specialLearningIPs = [...]netip.Prefix{
 	netip.MustParsePrefix("0.0.0.0/8"),
 	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("168.63.129.16/32"), // Azure platform virtual IP
 	netip.MustParsePrefix("192.0.0.0/24"),
 	netip.MustParsePrefix("192.0.2.0/24"),
 	netip.MustParsePrefix("192.88.99.0/24"),

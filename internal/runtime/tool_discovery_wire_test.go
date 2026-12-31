@@ -20,6 +20,7 @@ import (
 	"github.com/coder/websocket"
 	"q-agent/internal/agent"
 	"q-agent/internal/chatgptoauth"
+	"q-agent/internal/config"
 	"q-agent/internal/llm"
 	"q-agent/internal/localtools"
 )
@@ -56,6 +57,7 @@ func testDiscoveryWire(t *testing.T, provider string, extra int, enabled, view b
 	t.Helper()
 	r, _, _ := fixture(t)
 	r.Sink = &interactionSink{}
+	r.Config.HTTPAPI = map[string]config.HTTPEndpoint{"reports": {URL: "https://example.com/reports", ChatID: 1, UserID: 1, Methods: []string{"GET", "POST"}, QueryKeys: []string{"day"}, BearerEnv: "Q_AGENT_HTTP_REPORTS_TOKEN"}}
 	r.Learning.Enabled = true
 	r.Learning.Recall.ChatEnabled = true
 	m := input(1, 1, 0, 1, "List my schedules")
@@ -184,6 +186,9 @@ func testDiscoveryWire(t *testing.T, provider string, extra int, enabled, view b
 		must(t, json.Unmarshal(raw, &frame))
 		if i == 0 {
 			initial = frame.Tools
+		}
+		if bytes.Contains(raw, []byte("Q_AGENT_HTTP_REPORTS_TOKEN")) || bytes.Contains(raw, []byte("example.com/reports")) || bytes.Contains(frame.Tools, []byte(`"name":"http_request"`)) == enabled {
+			t.Fatal("unexpected HTTP API exposure")
 		}
 		if !bytes.Equal(initial, frame.Tools) || bytes.Contains(initial, []byte(`"name":"tool_search"`)) != enabled {
 			t.Fatal("unstable provider tools")

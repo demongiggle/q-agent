@@ -199,6 +199,13 @@ func (p *Policy) Redact(text string) string {
 }
 func (p *Policy) ContainsSecret(text string) bool { return p.Redact(text) != text }
 
+// RedactJSON always masks decoded values crossing a credentialed API boundary.
+func (p *Policy) RedactJSON(data []byte) []byte {
+	detector := *effective(p)
+	detector.enabled[Remote] = true
+	return detector.JSON(Remote, data)
+}
+
 // JSON decodes before matching, so escaping cannot hide a credential. Malformed
 // tool arguments remain text; valid JSON remains valid JSON.
 func (p *Policy) JSON(s Sink, data []byte) []byte { return p.filterJSON(s, data, false, false) }

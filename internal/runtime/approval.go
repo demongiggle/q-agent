@@ -22,11 +22,13 @@ type approvalSink interface {
 // Only trusted adapters can construct an action. Capture validated arguments
 // by value, never a mutable tool call or a model-supplied continuation.
 type approvalAction struct {
+	decision         chan string
 	preview, confirm string
 	apply            func(context.Context) (string, error)
 }
 
 type pendingApproval struct {
+	decision          chan string
 	token             string
 	user, topic, task int64
 	expires           time.Time
@@ -65,7 +67,7 @@ func (t *memoryTools) requestApproval(ctx context.Context, call llm.ToolCall) (s
 // callbacks or authorization across restarts.
 func (r *Runtime) sendApproval(ctx context.Context, owner platform.Message, a approvalAction) error {
 	sink, ok := r.Sink.(approvalSink)
-	if !ok || !r.allowed(owner) || ctx.Err() != nil || a.apply == nil {
+	if !ok || !r.allowed(owner) || ctx.Err() != nil || (a.apply == nil) == (a.decision == nil) {
 		return fmt.Errorf("approval unavailable")
 	}
 	key := owner.WorkspaceKey()
@@ -109,6 +111,7 @@ func (r *Runtime) sendApproval(ctx context.Context, owner platform.Message, a ap
 	}
 	// Arm only after successful delivery.
 	p.apply = a.apply
+	p.decision = a.decision
 	r.approvals[key] = p
 	return nil
 }
@@ -116,6 +119,9 @@ func (r *Runtime) sendApproval(ctx context.Context, owner platform.Message, a ap
 func (r *Runtime) dropApprovalLocked(key string) {
 	if p, ok := r.approvals[key]; ok {
 		p.timer.Stop()
+		if p.decision != nil {
+			close(p.decision)
+		}
 		delete(r.approvals, key)
 	}
 }
@@ -130,10 +136,14 @@ func (r *Runtime) handleApprovalCallback(ctx context.Context, m platform.Message
 	key := m.WorkspaceKey()
 	r.mu.Lock()
 	p, ok := r.approvals[key]
-	valid := ok && !r.closed && p.apply != nil &&
+	valid := ok && !r.closed && (p.apply != nil || p.decision != nil) &&
 		p.user == m.UserID && p.topic == m.TopicID && p.token == parts[1] &&
 		strconv.FormatInt(p.task, 10) == parts[3] && (parts[2] == "apply" || parts[2] == "cancel")
+	expired := !time.Now().Before(p.expires)
 	if valid {
+		if p.decision != nil && !expired && parts[2] == "apply" {
+			p.decision <- "approved"
+		}
 		r.dropApprovalLocked(key)
 	}
 	r.mu.Unlock()
@@ -141,8 +151,10 @@ func (r *Runtime) handleApprovalCallback(ctx context.Context, m platform.Message
 		return sink.AnswerCallback(ctx, m.CallbackID, "這項操作已失效。")
 	}
 	answer := "已取消，未執行操作。"
-	if !time.Now().Before(p.expires) {
+	if expired {
 		answer = "確認已逾時，請重新提出要求。"
+	} else if parts[2] == "apply" && p.decision != nil {
+		answer = "已確認，請等待任務回報結果。"
 	} else if parts[2] == "apply" {
 		var err error
 		answer, err = p.apply(ctx)

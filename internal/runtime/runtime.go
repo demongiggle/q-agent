@@ -227,7 +227,7 @@ func (r *Runtime) run(ctx context.Context, m platform.Message, runID string) boo
 					// releases them on completion, cancellation, timeout,
 					// setup failure, or shutdown. Inactive MCP returns
 					// baseTools unchanged (no setup, no sessions).
-					reserved := []string{scheduleCreateName, scheduleListName, scheduleDeleteName, schedulePauseName, scheduleResumeName, scheduleUpdateName, learningRecallName, memorySearchName, memorySaveName, memoryUpdateName, memoryDeleteName, approvalName, viewImageName, toolSearchName, toolInvokeName}
+					reserved := []string{httpToolName, scheduleCreateName, scheduleListName, scheduleDeleteName, schedulePauseName, scheduleResumeName, scheduleUpdateName, learningRecallName, memorySearchName, memorySaveName, memoryUpdateName, memoryDeleteName, approvalName, viewImageName, toolSearchName, toolInvokeName}
 					reserved = append(reserved, interactionNames...)
 					reserved = append(reserved, taskNames...)
 					reserved = append(reserved, conversationNames...)
