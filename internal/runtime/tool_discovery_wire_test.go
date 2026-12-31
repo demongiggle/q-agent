@@ -55,10 +55,11 @@ func TestViewImageWire(t *testing.T) {
 func testDiscoveryWire(t *testing.T, provider string, extra int, enabled, view bool) {
 	t.Helper()
 	r, _, _ := fixture(t)
-	r.Sink = &confirmSink{}
+	r.Sink = &interactionSink{}
 	r.Learning.Enabled = true
 	r.Learning.Recall.ChatEnabled = true
 	m := input(1, 1, 0, 1, "List my schedules")
+	m.MessageID = 10
 	base := &discoveryBase{tools: localtools.Schemas()}
 	for i := 0; i < extra; i++ {
 		base.tools = append(base.tools, llm.Tool{Name: fmt.Sprintf("docs__lookup_%02d", i), Description: "Find public references by keyword with optional pagination.", Parameters: object(map[string]any{"query": map[string]any{"type": "string"}, "offset": map[string]any{"type": "integer"}}, "query")})

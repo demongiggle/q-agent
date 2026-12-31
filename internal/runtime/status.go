@@ -100,7 +100,11 @@ func (r *Runtime) statusLocked(m platform.Message) string {
 	if version == "" {
 		version = "dev"
 	}
-	activeLine := fmt.Sprintf("Active tasks: %d/%d", len(r.active), limit)
+	running := r.runningLocked()
+	activeLine := fmt.Sprintf("Active tasks: %d/%d", running, limit)
+	if waiting := len(r.active) - running; waiting > 0 {
+		activeLine += fmt.Sprintf(" (%d paused for questions)", waiting)
+	}
 	if len(r.queued) > 0 {
 		activeLine += fmt.Sprintf(" (%d queued)", len(r.queued))
 	}

@@ -29,7 +29,7 @@ func (r *Runtime) startLocked(ctx context.Context, m platform.Message, runID str
 	taskTimeout, shellTimeout := r.chatTimeoutDurations(m)
 	taskCtx, cancel := newTaskContext(ctx, taskTimeout)
 	key := m.WorkspaceKey()
-	r.active[key] = task{topic: m.TopicID, user: m.UserID, ctx: taskCtx, cancel: cancel, wake: make(chan struct{}, 1), interactive: func() { taskCtx.openInteractive(r.Config.InteractiveTaskDuration()) }, shellTimeout: shellTimeout}
+	r.active[key] = task{parent: ctx, updateID: m.UpdateID, topic: m.TopicID, user: m.UserID, ctx: taskCtx, cancel: cancel, wake: make(chan struct{}, 1), interactive: func() { taskCtx.openInteractive(r.Config.InteractiveTaskDuration()) }, shellTimeout: shellTimeout}
 	r.wg.Add(1)
 	go func() {
 		defer r.wg.Done()
@@ -102,7 +102,7 @@ func (r *Runtime) dispatchScheduled(ctx context.Context) error {
 			}
 			continue
 		}
-		if _, busy := r.active[run.Route.WorkspaceKey()]; busy || len(r.active) >= limit {
+		if _, busy := r.active[run.Route.WorkspaceKey()]; busy || r.runningLocked() >= limit {
 			continue
 		}
 		m := run.Route

@@ -42,8 +42,9 @@ type File struct {
 }
 
 type ReplyContext struct {
-	Text     string
-	FromSelf bool
+	MessageID int64
+	Text      string
+	FromSelf  bool
 }
 
 func WorkspaceKey(platform string, chatID int64) string {

@@ -71,6 +71,9 @@ func (r *Runtime) Handle(ctx context.Context, m platform.Message) error {
 	if err := r.Store.RecordChat(m, time.Now()); err != nil {
 		r.logf("[TELEGRAM] Chat recording failed | update=%d error=%q", m.UpdateID, r.Options.Redaction.Text(redaction.Terminal, err.Error()))
 	}
+	if m.CallbackID == "" && m.ReplyTo != nil && m.ReplyTo.FromSelf && strings.HasPrefix(m.ReplyTo.Text, questionPrefix) && m.Text != "/cancel" {
+		return r.answerText(m)
+	}
 	if handled, err := r.inboundCommand(ctx, m); handled {
 		return err
 	}

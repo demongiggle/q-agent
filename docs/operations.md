@@ -448,6 +448,41 @@ synchronous shells keep their timeout behavior. The `process` tool drives
 sessions: `list`, `read` (including `view:"screen"`), `write`, `keys`,
 `resize`, `wait`, `terminate`. See below.
 
+### Telegram interactions
+
+When information is missing during an interactive task, the agent can
+ask a question and continue the same run. In a group the question and
+text replies are visible to the group. Only the original requester in
+the original chat and topic can answer. Never send credentials.
+
+- `ask_user` takes `{"text":"Which month should I use?"}`. Use Telegram's
+  Reply action on the question marked **❓ q-agent ·**. An unrelated
+  message follows the usual steering or queue rules. Reply with plain
+  text up to 2,048 UTF-8 bytes.
+- `send_buttons` takes `{"text":"Which format?","choices":["PDF","CSV"]}`.
+  Choose one of two to five unique labels, each up to 64 UTF-8 bytes.
+  Buttons convey preferences only. Protected actions still require their
+  own approval. A question accepts one answer. Its result goes to the
+  selected model as untrusted tool data.
+- `send_message` takes `{"text":"I checked the first report."}`. Progress
+  notices have separate outbox IDs from the final answer. Each run allows
+  three updates at least 30 seconds apart. Repeated text is suppressed.
+- `react_message` takes `{"emoji":"👍"}`. One attempt per run is allowed,
+  only on the initiating message. Telegram chat settings can disallow it.
+
+Questions and updates use single-line text up to 800 UTF-8 bytes.
+At most three questions per run share the interactive task deadline.
+Each expires after five minutes or when the task ends, whichever comes
+first. Use `/cancel` to stop. A restart invalidates pending replies and
+buttons. The bot keeps no durable callback tokens and never retries an
+uncertain question send automatically.
+
+The bot keeps the workspace reserved while waiting but releases a model
+execution slot for other chats. Up to eight questions can be pending
+across the service. Answered tasks regain capacity before queued starts.
+Use `/status` to see the waiting count. Scheduled jobs cannot use these
+four tools. They require a Telegram message and no new configuration.
+
 ### Workspace patterns and multi-file edits
 
 Both tools accept paths relative to the chat workspace, even in host mode.
