@@ -45,6 +45,8 @@ var _ learning.RunCoordinator = (*LearningCoordinator)(nil)
 
 type storedLearningRun struct {
 	SourceTarget int                        `json:"source_target,omitempty"`
+	Scheduled    bool                       `json:"scheduled,omitempty"`
+	DeletedAt    *time.Time                 `json:"deleted_at,omitempty"`
 	ResumeState  learning.RunState          `json:"resume_state,omitempty"`
 	Question     string                     `json:"public_question,omitempty"`
 	Transitions  []LearningWorkerTransition `json:"transitions,omitempty"`

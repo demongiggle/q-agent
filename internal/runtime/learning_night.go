@@ -59,9 +59,10 @@ func (r *Runtime) runNightResearch(ctx context.Context, now time.Time, search le
 	if !cfg.Enabled || window == "" || cfg.Schedule.Window(now.Add(time.Minute)) != window {
 		return nil
 	}
-	discoverTopics := r.Providers != nil && (cfg.Permissions.IncludePrivateChats || cfg.Permissions.IncludeGroupChats)
+	chatScopes := cfg.Permissions.IncludePrivateChats || cfg.Permissions.IncludeGroupChats
+	discoverTopics := r.Providers != nil && chatScopes
 	var chats []state.ChatRecordWithKey
-	if cfg.Schedule.IdleMinutes > 0 || discoverTopics {
+	if cfg.Schedule.IdleMinutes > 0 || chatScopes {
 		chats, err = r.Store.ListChats()
 		if err != nil {
 			return err
@@ -91,7 +92,7 @@ func (r *Runtime) runNightResearch(ctx context.Context, now time.Time, search le
 	workCtx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	var discover *state.NightTopicDiscovery
-	if discoverTopics {
+	if chatScopes {
 		discover = &state.NightTopicDiscovery{}
 		for _, chat := range chats {
 			route := chat.WorkspaceRoute()
@@ -99,30 +100,32 @@ func (r *Runtime) runNightResearch(ctx context.Context, now time.Time, search le
 				discover.Eligible = append(discover.Eligible, state.ChatResearchPartition(cfg, route.Platform, route.ChatID))
 			}
 		}
-		discover.Queries = func(ctx context.Context) (learning.Partition, []string, error) {
-			started := time.Now()
-			discoveryCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
-			defer cancel()
-			partition, queries, err := r.discoverLearningTopics(discoveryCtx, now, chats, allow)
-			if err != nil {
-				return learning.Partition{}, nil, err
-			}
-			if r.Learning.Schedule.IdleMinutes > 0 && len(queries) != 0 {
-				currentChats, err := r.Store.ListChats()
+		if discoverTopics {
+			discover.Queries = func(ctx context.Context) (learning.Partition, []string, error) {
+				started := time.Now()
+				discoveryCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
+				defer cancel()
+				partition, queries, err := r.discoverLearningTopics(discoveryCtx, now, chats, allow)
 				if err != nil {
 					return learning.Partition{}, nil, err
 				}
-				if r.recentLearningChatActivity(currentChats, now.Add(time.Since(started))) {
+				if r.Learning.Schedule.IdleMinutes > 0 && len(queries) != 0 {
+					currentChats, err := r.Store.ListChats()
+					if err != nil {
+						return learning.Partition{}, nil, err
+					}
+					if r.recentLearningChatActivity(currentChats, now.Add(time.Since(started))) {
+						return learning.Partition{}, nil, nil
+					}
+				}
+				r.mu.Lock()
+				busy := r.nightResearchBusyLocked()
+				r.mu.Unlock()
+				if busy {
 					return learning.Partition{}, nil, nil
 				}
+				return partition, queries, nil
 			}
-			r.mu.Lock()
-			busy := r.nightResearchBusyLocked()
-			r.mu.Unlock()
-			if busy {
-				return learning.Partition{}, nil, nil
-			}
-			return partition, queries, nil
 		}
 	}
 	return state.NewLearningCoordinator(r.Config.StateDir).RunScheduledResearchWithDiscovery(

@@ -173,7 +173,21 @@ func (c *LearningCoordinator) RunScheduledResearchWithDiscovery(ctx context.Cont
 	if id == "" {
 		id = night.Pending
 	}
-	if id == "" && discover != nil && search != nil && allow != nil && night.DiscoveryWindow < window {
+	if id == "" && search != nil && allow != nil {
+		queuedID, qErr := c.nextScheduledTopicRun(ctx, cfg, func(key string) bool {
+			if cfg.Isolation == learning.IsolationGlobal {
+				return key == "public"
+			}
+			return discover != nil && autoAllowed(key)
+		}, allow)
+		if qErr != nil {
+			return qErr
+		}
+		if queuedID != "" {
+			id = queuedID
+		}
+	}
+	if id == "" && discover != nil && discover.Queries != nil && search != nil && allow != nil && night.DiscoveryWindow < window {
 		night.DiscoveryWindow = window
 		if err := Atomic(path, night); err != nil {
 			return err

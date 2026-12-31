@@ -639,6 +639,29 @@ Sharing runs independently of `learning_recall`, overnight scheduling
 and Companion. It leaves Companion preferences, history and quotas alone.
 Both features can send messages close together if both are enabled.
 
+## Managing learning topics from chat
+
+When `learning.enabled = true`, authorized chats (respecting
+`include_private_chats`, `include_group_chats`, and topic exclusions) also
+gain five on-demand tools loaded through
+[tool discovery](tool-discovery.md) with no new configuration:
+
+| Tool | Purpose |
+| --- | --- |
+| `learning_create` | Validate, deduplicate (case/whitespace/trailing-punctuation normalized), and queue a standalone public topic in the current chat's partition for the scheduled overnight learning window. Reports the active schedule and budget (`per_question`, `per_run`, `global_daily`, `today_spent`) and sets `immediate_research: false` (never starts hidden immediate research). |
+| `learning_list` | List topics/runs in the current chat's partition with optional state filtering (`all`, `queued`, `active`, `completed`, `stopped`), pagination (`limit`, `offset`), stop reasons, linked note IDs, and budget/schedule summaries. |
+| `learning_status` | Return detailed progress, `stop_reason`, transitions, night-queue state, spent budget, and linked note/claim info for one `run_id`, or omit `run_id` for the chat partition's overall status and domain rules. |
+| `learning_delete` | Preview (`confirm: false`, default) or execute (`confirm: true`) topic deletion. The preview leaves disk unchanged and explicitly details the scope for the topic, queued overnight work, and any linked saved notes (`existing_note_ids`). Executing removes queued work, cancels/deletes the topic, and preserves existing notes unless `archive_notes: true` is passed. |
+| `learning_verify` | Re-verify cited sources for an existing `note_id` or `run_id` in the current chat's partition within `allow_domains`/`block_domains` and `quota.json` budgets. Preserves original sources, publication/fetch/verification dates, and conflicting (`supports` + `refutes` or `changed`) evidence, persisting updated source checks and claim revisions. |
+
+All five tools enforce `learning.enabled`, chat partition isolation
+(`isolation = "chat"` by default), `excluded_terms`, domain restrictions,
+and research budgets, and never touch Companion messaging history, outbox,
+or quotas. After `learning_recall` or `learning_verify` returns untrusted
+research evidence, the runtime locks all further tools for the remainder of
+that turn. User-queued topics (`learning_create`) are picked up during the
+configured overnight window ahead of automatic conversation topic discovery.
+
 ## Resource constraints
 
 Keep ACA on the same binary and reuse existing state, provider and

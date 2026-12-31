@@ -95,6 +95,7 @@ type Runtime struct {
 	proactiveDone     chan struct{}
 	proactiveMu       sync.Mutex
 	now               func() time.Time
+	learningFetch     learning.DocumentFetcher
 }
 
 func (r *Runtime) report(err error) {
@@ -226,7 +227,7 @@ func (r *Runtime) run(ctx context.Context, m platform.Message, runID string) boo
 					// releases them on completion, cancellation, timeout,
 					// setup failure, or shutdown. Inactive MCP returns
 					// baseTools unchanged (no setup, no sessions).
-					mcpTools := mcpclient.Wrap(baseTools, r.Config, r.Options.Redaction, mcpStdioDial(baseTools, r.Options.Redaction), localtools.GlobName, localtools.ApplyPatchName, scheduleCreateName, scheduleListName, scheduleDeleteName, currentTimeName, learningRecallName, memorySearchName, memorySaveName, memoryUpdateName, memoryDeleteName, toolSearchName, toolInvokeName)
+					mcpTools := mcpclient.Wrap(baseTools, r.Config, r.Options.Redaction, mcpStdioDial(baseTools, r.Options.Redaction), localtools.GlobName, localtools.ApplyPatchName, scheduleCreateName, scheduleListName, scheduleDeleteName, currentTimeName, learningRecallName, learningCreateName, learningListName, learningStatusName, learningDeleteName, learningVerifyName, memorySearchName, memorySaveName, memoryUpdateName, memoryDeleteName, toolSearchName, toolInvokeName)
 					schedules := &scheduleTools{base: mcpTools, runtime: r, owner: m}
 					memory := &memoryTools{scheduleTools: schedules, interactive: runID == ""}
 					clock := &timeTools{base: memory, runtime: r, owner: m}

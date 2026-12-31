@@ -54,18 +54,21 @@ func (t *learningTools) Schemas() []llm.Tool {
 		return nil
 	}
 	schemas := append([]llm.Tool(nil), t.base.Schemas()...)
-	if !t.runtime.learningRecallAllowed(t.owner) {
-		return schemas
+	if t.runtime.learningRecallAllowed(t.owner) {
+		schemas = append(schemas, llm.Tool{
+			Name:        learningRecallName,
+			Description: "Recall authorized learning notes available to this chat from previous or overnight research runs, with source URLs, dates, verified excerpts, and claim statuses. Call with {} for the most recent notes, days (1-30) for notes saved in the last N 24-hour periods, or query for keyword and site:/after:/before: search.",
+			Parameters: object(map[string]any{
+				"query": map[string]any{"type": "string", "description": "Optional keyword query or site:/after:YYYY-MM-DD/before:YYYY-MM-DD filter (cannot be combined with days)."},
+				"days":  map[string]any{"type": "integer", "minimum": 1, "maximum": 30, "description": "Optional number of 24-hour periods to summarize, e.g. 1 for last night / last 24 hours (cannot be combined with query)."},
+				"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 5, "description": "Maximum number of notes to return (default 5)."},
+			}),
+		})
 	}
-	return append(schemas, llm.Tool{
-		Name:        learningRecallName,
-		Description: "Recall authorized learning notes available to this chat from previous or overnight research runs, with source URLs, dates, verified excerpts, and claim statuses. Call with {} for the most recent notes, days (1-30) for notes saved in the last N 24-hour periods, or query for keyword and site:/after:/before: search.",
-		Parameters: object(map[string]any{
-			"query": map[string]any{"type": "string", "description": "Optional keyword query or site:/after:YYYY-MM-DD/before:YYYY-MM-DD filter (cannot be combined with days)."},
-			"days":  map[string]any{"type": "integer", "minimum": 1, "maximum": 30, "description": "Optional number of 24-hour periods to summarize, e.g. 1 for last night / last 24 hours (cannot be combined with query)."},
-			"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 5, "description": "Maximum number of notes to return (default 5)."},
-		}),
-	})
+	if t.runtime.learningManageAllowed(t.owner) {
+		schemas = append(schemas, learningManageSchemas()...)
+	}
+	return schemas
 }
 
 func (t *learningTools) Execute(ctx context.Context, call llm.ToolCall) (string, error) {
@@ -74,6 +77,9 @@ func (t *learningTools) Execute(ctx context.Context, call llm.ToolCall) (string,
 	t.mu.Unlock()
 	if locked {
 		return "", learning.ErrDenied
+	}
+	if isLearningManageTool(call.Name) {
+		return t.executeManage(ctx, call)
 	}
 	if call.Name != learningRecallName {
 		return t.base.Execute(ctx, call)
