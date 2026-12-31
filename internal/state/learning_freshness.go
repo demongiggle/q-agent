@@ -90,13 +90,17 @@ func (c *LearningCoordinator) revalidateLearningSource(ctx context.Context, cfg 
 			}
 		}
 	}
-	return c.repo.recordSourceCheck(ctx, data, source, result, c.now().UTC())
+	return c.repo.recordSourceCheckInPartition(ctx, "public", data, source, result, c.now().UTC())
 }
 
 func (r *LearningRepository) recordSourceCheck(ctx context.Context, data learningPartition, source learning.Source, result string, now time.Time) error {
+	return r.recordSourceCheckInPartition(ctx, "public", data, source, result, now)
+}
+
+func (r *LearningRepository) recordSourceCheckInPartition(ctx context.Context, key string, data learningPartition, source learning.Source, result string, now time.Time) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	current, err := r.load("public")
+	current, err := r.load(key)
 	if err != nil {
 		return err
 	}
@@ -107,6 +111,9 @@ func (r *LearningRepository) recordSourceCheck(ctx context.Context, data learnin
 	next.Sources = slices.Clone(next.Sources)
 	next.Claims = slices.Clone(next.Claims)
 	index := slices.IndexFunc(next.Sources, func(item learning.Source) bool { return item.ID == source.ID })
+	if index < 0 {
+		return learning.ErrDenied
+	}
 	check := &learning.SourceCheck{At: now, Result: result}
 	if source.Check != nil {
 		check.VerifiedAt = source.Check.VerifiedAt
@@ -137,5 +144,9 @@ func (r *LearningRepository) recordSourceCheck(ctx context.Context, data learnin
 		}
 	}
 	next.Version++
-	return r.savePublicKnowledge(ctx, data, next)
+	if key == "public" {
+		return r.savePublicKnowledge(ctx, data, next)
+	}
+	data.Snapshot = next
+	return r.saveLearningPartition(ctx, key, data)
 }

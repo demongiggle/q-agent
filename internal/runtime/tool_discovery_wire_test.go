@@ -50,6 +50,7 @@ func testDiscoveryWire(t *testing.T, provider string, extra int, enabled bool) {
 	r.Sink = &confirmSink{}
 	r.Learning.Enabled = true
 	r.Learning.Recall.ChatEnabled = true
+	r.Learning.Permissions.IncludePrivateChats = true
 	m := input(1, 1, 0, 1, "List my schedules")
 	base := &discoveryBase{tools: localtools.Schemas()}
 	for i := 0; i < extra; i++ {
@@ -59,12 +60,9 @@ func testDiscoveryWire(t *testing.T, provider string, extra int, enabled bool) {
 	clock := &timeTools{base: memory, runtime: r, owner: m}
 	all := &learningTools{base: clock, runtime: r, owner: m}
 	toolbox := &discoveryTools{learningTools: all}
-	// The default should keep the built-ins native and defer the larger
-	// catalog. Only override it for the two opposite comparison cases.
-	if enabled && extra == 0 {
-		r.Config.Limits.ToolDiscovery = "always"
-	}
-	if !enabled && extra > 0 {
+	// With the full 25-tool built-in catalog enabled, default auto mode activates
+	// discovery for both extra=0 and extra=40. Only override for the native comparison.
+	if !enabled {
 		r.Config.Limits.ToolDiscovery = "never"
 	}
 	calls := []llm.ToolCall{discoveryCall(scheduleListName, "{}")}
