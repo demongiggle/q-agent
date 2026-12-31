@@ -110,12 +110,13 @@ func (t *scheduleTools) Execute(ctx context.Context, call llm.ToolCall) (string,
 			return "", err
 		}
 		var v state.Schedule
+		now := t.runtime.currentTime()
 		if args.ConfirmRecreate {
 			// Explicit current-message confirmation consumes the 24h guard
 			// atomically with the create (see CreateScheduleConfirmed).
-			v, err = t.runtime.Store.CreateScheduleConfirmed(state.Schedule{Route: t.owner, Kind: args.Kind, Text: args.Text, At: at, Repeat: args.Repeat, Timezone: args.Timezone}, time.Now())
+			v, err = t.runtime.Store.CreateScheduleConfirmed(state.Schedule{Route: t.owner, Kind: args.Kind, Text: args.Text, At: at, Repeat: args.Repeat, Timezone: args.Timezone}, now)
 		} else {
-			v, err = t.runtime.Store.CreateSchedule(state.Schedule{Route: t.owner, Kind: args.Kind, Text: args.Text, At: at, Repeat: args.Repeat, Timezone: args.Timezone}, time.Now())
+			v, err = t.runtime.Store.CreateSchedule(state.Schedule{Route: t.owner, Kind: args.Kind, Text: args.Text, At: at, Repeat: args.Repeat, Timezone: args.Timezone}, now)
 		}
 		if err != nil {
 			return "", err

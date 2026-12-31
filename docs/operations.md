@@ -423,9 +423,21 @@ deadline, TLS verified). In sandbox mode they run inside the worker with
 the rootfs DNS/CA certs. Results are untrusted reference data — cite source
 URLs. `search` is local files; `web_search` is the web.
 
-Host-managed (three, both modes): `schedule_create`, `schedule_list`,
-`schedule_delete` — see §3. The model never handles cron or destinations
-directly; schedules always return to their creating chat/topic.
+Host-managed (four, both modes): `schedule_create`, `schedule_list`,
+`schedule_delete` — see §3 — and `get_current_time`. The model never handles
+cron or destinations directly; schedules always return to their creating
+chat/topic. `get_current_time` is loaded on demand through
+[tool discovery](tool-discovery.md) and requires no new configuration: pass
+an optional IANA `timezone` (for example `Asia/Taipei` or
+`America/New_York`) to get the local `date`, `weekday`, `rfc3339` timestamp,
+`utc_offset`, `utc_offset_seconds`, `abbreviation`, and `is_dst` flag for
+cross-timezone meetings and `schedule_create` calls. When `timezone` is
+omitted, it reuses the first configured valid IANA timezone
+(`memory.timezone`, `proactive.timezone`, or `learning.timezone`) or falls
+back to `UTC`, explicitly reporting `default_timezone: true` and
+`default_source`. Invalid or non-IANA names (including `Local` or raw
+offsets) are rejected; authorization, cancellation/timeout checks, and the
+post-`learning_recall` toolbox lock apply on every call.
 
 Interactive sessions (both modes): `shell` with `pty:true` (terminal) or
 `background:true` (pipe) starts a task-scoped session returning `session_id`
