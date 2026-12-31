@@ -17,6 +17,7 @@ import (
 const openAIBaseURL = "https://api.openai.com/v1"
 
 type openAIProvider struct {
+	vision    *ImageCapabilities
 	baseURL   string
 	apiKey    string
 	client    HTTPDoer
@@ -65,7 +66,7 @@ func newOpenAICompatible(config Config, defaultBaseURL, name, userAgent, session
 	if baseURL == "" {
 		baseURL = defaultBaseURL
 	}
-	return &openAIProvider{baseURL: baseURL, apiKey: config.APIKey, client: httpClient(config), name: name, userAgent: userAgent, sessionID: sessionID}, nil
+	return &openAIProvider{vision: config.ImageCapabilities, baseURL: baseURL, apiKey: config.APIKey, client: httpClient(config), name: name, userAgent: userAgent, sessionID: sessionID}, nil
 }
 
 func (p *openAIProvider) Name() string { return p.name }
@@ -95,18 +96,44 @@ func (p *openAIProvider) Models(ctx context.Context) ([]string, error) {
 	}
 	var payload struct {
 		Data []struct {
-			ID string `json:"id"`
+			ID           string          `json:"id"`
+			Input        json.RawMessage `json:"input_modalities"`
+			Modalities   json.RawMessage `json:"modalities"`
+			Architecture json.RawMessage `json:"architecture"`
 		} `json:"data"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
 		return nil, fmt.Errorf("decode provider models: %w", err)
 	}
+	vision := map[string]bool{}
 	models := make([]string, 0, len(payload.Data))
 	for _, model := range payload.Data {
 		if model.ID != "" {
 			models = append(models, model.ID)
+			// Optional metadata must never invalidate the list of selectable IDs.
+			raw := model.Input
+			if len(raw) == 0 && len(model.Modalities) > 0 {
+				var meta struct {
+					Input json.RawMessage `json:"input"`
+				}
+				if json.Unmarshal(model.Modalities, &meta) == nil {
+					raw = meta.Input
+				}
+			}
+			if len(raw) == 0 && len(model.Architecture) > 0 {
+				var arch struct {
+					Input json.RawMessage `json:"input_modalities"`
+				}
+				if json.Unmarshal(model.Architecture, &arch) == nil {
+					raw = arch.Input
+				}
+			}
+			if yes, ok := advertisedImageInput(raw); ok {
+				vision[model.ID] = yes
+			}
 		}
 	}
+	p.vision.replace(p.Name(), p.baseURL, vision)
 	return models, nil
 }
 

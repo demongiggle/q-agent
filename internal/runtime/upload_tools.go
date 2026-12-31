@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"q-agent/internal/llm"
+	"q-agent/internal/redaction"
 	"q-agent/internal/state"
 	"q-agent/internal/telegram"
 )
@@ -82,11 +83,7 @@ func (t *uploadTools) queueAttachment(ctx context.Context, call llm.ToolCall, ki
 	}
 	p := t.runtime.Options.Redaction
 	rel := strings.TrimPrefix(a.Path, "/workspace/")
-	base := t.root
-	if filepath.Base(base) == "rootfs" {
-		base = filepath.Join(base, "workspace")
-	}
-	if p.ContainsSecret(a.Path) || p.ContainsSecret(filepath.Join(base, rel)) || p.ContainsSecret(filepath.Join("/workspace", rel)) || p.ContainsSecret(a.Caption) || p.ContainsSecret(a.Filename) {
+	if sensitiveWorkspacePath(p, t.root, a.Path) || p.ContainsSecret(a.Caption) || p.ContainsSecret(a.Filename) {
 		return "", fmt.Errorf("sensitive attachment metadata")
 	}
 	a.Path = rel
@@ -127,3 +124,11 @@ func (t *uploadTools) queueAttachment(ctx context.Context, call llm.ToolCall, ki
 
 // RecoverUploads rechecks the current Telegram allowlist before delivery starts.
 func (r *Runtime) RecoverUploads() error { return r.Store.RecoverUploads(r.allowed) }
+
+func sensitiveWorkspacePath(p *redaction.Policy, base, path string) bool {
+	rel := strings.TrimPrefix(path, "/workspace/")
+	if filepath.Base(base) == "rootfs" {
+		base = filepath.Join(base, "workspace")
+	}
+	return p.ContainsSecret(path) || p.ContainsSecret(filepath.Join(base, rel)) || p.ContainsSecret(filepath.Join("/workspace", rel))
+}

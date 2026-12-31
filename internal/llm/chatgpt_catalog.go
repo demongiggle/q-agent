@@ -52,6 +52,7 @@ func (o *CodexReasoningLevelOption) UnmarshalJSON(data []byte) error {
 // Visibility only controls menu display; decode keeps every entry so later
 // stages (ThinkingCapability, wire contract) can use per-model levels.
 type CodexModelEntry struct {
+	InputModalities    json.RawMessage             `json:"input_modalities,omitempty"`
 	Slug               string                      `json:"slug"`
 	DisplayName        string                      `json:"display_name,omitempty"`
 	Visibility         string                      `json:"visibility,omitempty"`

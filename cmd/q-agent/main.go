@@ -427,6 +427,7 @@ func configuredSecrets(c config.Config) []string {
 }
 
 func configuredProviderFactory(c config.Config, providerKeys map[string]string, httpClient *http.Client) run.ProviderFactory {
+	vision := &llm.ImageCapabilities{}
 	return func(conversation state.Conversation) (llm.Provider, error) {
 		settings, ok := c.ProviderByName(conversation.Provider)
 		if !ok {
@@ -446,7 +447,7 @@ func configuredProviderFactory(c config.Config, providerKeys map[string]string, 
 			}
 			return p, nil
 		}
-		p, err := llm.New(settings.Name, llm.Config{BaseURL: settings.BaseURL, APIKey: providerKeys[settings.Name], HTTP: httpClient})
+		p, err := llm.New(settings.Name, llm.Config{BaseURL: settings.BaseURL, APIKey: providerKeys[settings.Name], HTTP: httpClient, ImageCapabilities: vision})
 		if err != nil {
 			return nil, err
 		}

@@ -3,8 +3,10 @@ package runtime
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -37,14 +39,20 @@ func TestDiscoveryProviderWire(t *testing.T) {
 		for _, extended := range []int{0, 40} {
 			for _, enabled := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%s/extra%d/discovery%v", provider, extended, enabled), func(t *testing.T) {
-					testDiscoveryWire(t, provider, extended, enabled)
+					testDiscoveryWire(t, provider, extended, enabled, false)
 				})
 			}
 		}
 	}
 }
 
-func testDiscoveryWire(t *testing.T, provider string, extra int, enabled bool) {
+func TestViewImageWire(t *testing.T) {
+	for _, provider := range []string{"chatgpt", "openai"} {
+		t.Run(provider, func(t *testing.T) { testDiscoveryWire(t, provider, 40, true, true) })
+	}
+}
+
+func testDiscoveryWire(t *testing.T, provider string, extra int, enabled, view bool) {
 	t.Helper()
 	r, _, _ := fixture(t)
 	r.Sink = &confirmSink{}
@@ -56,7 +64,8 @@ func testDiscoveryWire(t *testing.T, provider string, extra int, enabled bool) {
 		base.tools = append(base.tools, llm.Tool{Name: fmt.Sprintf("docs__lookup_%02d", i), Description: "Find public references by keyword with optional pagination.", Parameters: object(map[string]any{"query": map[string]any{"type": "string"}, "offset": map[string]any{"type": "integer"}}, "query")})
 	}
 	memory := &memoryTools{scheduleTools: &scheduleTools{base: base, runtime: r, owner: m}, interactive: true}
-	all := &learningTools{base: &uploadTools{memoryTools: memory, root: t.TempDir()}, runtime: r, owner: m}
+	uploads := &uploadTools{memoryTools: memory, root: t.TempDir()}
+	all := &learningTools{base: uploads, runtime: r, owner: m}
 	toolbox := &discoveryTools{learningTools: all}
 	// The default should keep the built-ins native and defer the larger
 	// catalog. Only override it for the two opposite comparison cases.
@@ -69,6 +78,11 @@ func testDiscoveryWire(t *testing.T, provider string, extra int, enabled bool) {
 	calls := []llm.ToolCall{discoveryCall(scheduleListName, "{}")}
 	if enabled {
 		calls = []llm.ToolCall{discoveryCall(toolSearchName, `{"query":"schedule_list"}`), discoveryCall(toolInvokeName, `{"name":"schedule_list","arguments":{}}`)}
+	}
+	if view {
+		m.Text = "Inspect the chart"
+		must(t, os.WriteFile(filepath.Join(uploads.root, "chart.png"), chartPNG(t, 16, 8), 0600))
+		calls = []llm.ToolCall{discoveryCall(toolSearchName, `{"query":"view_image"}`), discoveryCall(toolInvokeName, `{"name":"view_image","arguments":{"path":"chart.png"}}`)}
 	}
 	for i := range calls {
 		calls[i].ID = fmt.Sprintf("c%d", i)
@@ -147,7 +161,14 @@ func testDiscoveryWire(t *testing.T, provider string, extra int, enabled bool) {
 	defer closeProvider(p)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	result, err := agent.Run(ctx, p, toolbox, nil, m.Text, agent.Options{Model: "test", MaxSteps: len(calls) + 1})
+	opts := agent.Options{Model: "test", MaxSteps: len(calls) + 1}
+	if view {
+		opts.Model = "gpt-4o"
+		v := &viewTools{uploadTools: uploads, provider: p, model: opts.Model, vision: llm.SupportsImageInput(p, opts.Model)}
+		all.base = v
+		opts.TakeToolImages = v.takeImages
+	}
+	result, err := agent.Run(ctx, p, toolbox, nil, m.Text, opts)
 	must(t, err)
 	if result.Answer != "done" || len(frames) != len(calls)+1 {
 		t.Fatalf("unexpected result %+v frames=%d", result, len(frames))
@@ -167,13 +188,30 @@ func testDiscoveryWire(t *testing.T, provider string, extra int, enabled bool) {
 		if !bytes.Equal(initial, frame.Tools) || bytes.Contains(initial, []byte(`"name":"tool_search"`)) != enabled {
 			t.Fatal("unstable provider tools")
 		}
-		if i > 0 && provider == "chatgpt" && (frame.Previous != fmt.Sprintf("r%d", i-1) || len(frame.Input) != 1) {
+		delta := 1
+		if view && i == len(calls) {
+			delta = 2
+			const prefix = "data:image/png;base64,"
+			_, tail, ok := strings.Cut(string(raw), prefix)
+			if !ok || !bytes.Contains(raw, []byte("original_width")) {
+				t.Fatal("missing preview or metadata")
+			}
+			encoded, _, _ := strings.Cut(tail, `"`)
+			data, err := base64.StdEncoding.DecodeString(encoded)
+			must(t, err)
+			img, err := png.Decode(bytes.NewReader(data))
+			must(t, err)
+			if img.Bounds().Dx() != 16 || img.Bounds().Dy() != 8 {
+				t.Fatal("wrong preview")
+			}
+		}
+		if i > 0 && provider == "chatgpt" && (frame.Previous != fmt.Sprintf("r%d", i-1) || len(frame.Input) != delta) {
 			t.Fatalf("step %d lost WS delta", i)
 		}
-		if i == len(calls) && !bytes.Contains(raw, []byte("live_total")) {
+		if !view && i == len(calls) && !bytes.Contains(raw, []byte("live_total")) {
 			t.Fatal("missing schedule_list output")
 		}
-		if os.Getenv("Q_AGENT_DISCOVERY_TRACE") == "1" {
+		if !view && os.Getenv("Q_AGENT_DISCOVERY_TRACE") == "1" {
 			t.Logf("DISCOVERY_FRAME %s %d %t %d %s", provider, extra, enabled, i, raw)
 		}
 	}
