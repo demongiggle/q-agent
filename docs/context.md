@@ -15,8 +15,8 @@ turns land ([4..7]), and what must stay changeable at the end ([8..12]).
 
 - **Rulebook:** the fixed instructions that say who the bot is, what tools
   exist, and what is never allowed. Most stable part, sent first.
-- **Memory notes:** the ranked long-term notes plus the 2 newest raw
-  journal lines for this chat. Changes when summaries run or when you
+- **Memory notes:** pins, preferences and recent relevant notes plus up to
+  two journal records from today. Changes when summaries run or when you
   pin / clear notes.
 - **Check-in reference:** the last companion hello's, only in topic 0,
   only if one was sent in the last 7 days.
@@ -119,6 +119,8 @@ rewording a parameter breaks reuse even when messages are identical.
 Keep the toolbox order fixed and change it only together with the
 rulebook.
 
+Interactive tasks with memory enabled can call [memory_search](memory.md#looking-up-older-notes) to look up older saved notes in this chat.
+
 ### 1.3 Cache guidance (prefix caching)
 
 Prefix caching reuses the longest stable beginning. The order above is
@@ -176,12 +178,12 @@ check-in decider input, up to 6 KB:
     recent companion hello's, up to 3, so it does not repeat
     past turns and memory, labeled reference-only:
       last 6 turns per topic ("You: ... / Bot: ...")
-      picked memory notes ("Note [date]: ...")
+      unexpired preferences for style only (after live chatter)
       live group chatter inside the window, oldest first:
         one line each, capped length, with topic + sender
 ```
 
-Empty history + memory + chatter means no model call at all. Group taps
+Without history or live chatter the decider skips the model call. Group taps
 cover chatter without a mention. Companion reads its configured recent
 window and consumes input up to the sweep mark after an evaluated sweep.
 The same messages remain eligible for opted-in group learning for up to

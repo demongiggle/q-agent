@@ -122,7 +122,7 @@ reads them.
 | Store | Lives where | What it holds | Default limit | Who reads it |
 | --- | --- | --- | --- | --- |
 | Short-term | one topic | past questions + final answers in order, plus follow-ups and one bounded interruption note | last 12 turns, 32 KB total | every task, replayed exactly |
-| Long-term | whole chat, shared by topics | distilled facts + not-yet-summarized journal | 32 KB notes on disk, 6 KB sent to model per task, 4 MB journal cap | every task (ranked) and check-in decider |
+| Long-term | whole chat, shared by topics | distilled facts + not-yet-summarized journal | 32 KB notes on disk, 6 KB sent to model per task, 4 MB journal cap | filtered task context, interactive search and check-in style preferences |
 | Recent taps + check-in runs | whole chat | overheard group messages with arrival time, last check-in drafts | 200 msgs / 32 KB, 12 h default companion window, 48 h learning window | companion decider and opted-in group learning |
 
 Scope rule: /new clears **one topic's** short history. /forget clears
@@ -264,24 +264,17 @@ bad chat cannot block startup.
 
 ## 4. How discussions are retrieved
 
-Retrieval happens on **every task**. Scoring prefers durable, specific,
-relevant, recent notes. What is picked is ranked by score, what you see
-is sorted by date so diffs stay stable.
+### Automatic context
 
-The current question is the query. If it is empty, fall back to the last
-non-empty question in history. It is split into up to 32 keywords.
+Each task can see pinned notes and preferences. Other saved notes qualify
+only when a keyword in the current question matches their text or keys
+and the note is dated within the last seven calendar days. Expired notes
+are excluded, including pins. Dates follow the memory timezone.
 
-Priority order, high to low:
-
-- pinned notes always win by a large margin.
-- kind: preference, then project, then decision, then lesson, then other.
-- importance 1-5 (pins are 5, default is 3), weighted strongly.
-- keyword match: match on search keys beats match on note text.
-- dated within the last 30 days gets a small freshness bonus.
-
-Then: rank everything by score, take what fits the 6 KB send budget
-(journal gets at most one third, up to 2 KB), show taken notes oldest
-first.
+The existing priority order (pin, kind, importance, keyword hits and
+recency) selects among eligible notes within the context budget. The
+selected notes appear in chronological order. Older notes stay on disk
+under the same digest and retention rules.
 
 Not-yet-summarized journal is sent alongside, explicitly labeled so the
 model knows it may contain noise:
@@ -294,13 +287,68 @@ Unconsolidated notes from today (not yet digested, may contain noise):
 - [pending 14:32] you: ... / bot: ...
 ```
 
-Only the **2 newest** journal records are sent. When no distilled notes
+Only the **2 newest** journal records from today are sent. When no distilled notes
 exist yet, journal may use the whole budget. Cleaning runs before
 budgeting, cuts respect character boundaries, and a tiny budget may send
 nothing rather than a misleading half note.
 
-The check-in decider uses the same ranking plus its own inputs (see
-[context composition](context.md#2-companion-and-proactive-context-separate-path)).
+### Looking up older notes
+
+With memory enabled, interactive chats have a read-only `memory_search`
+tool. For example, when asked where you stayed on a previous trip, the
+model can request
+
+```json
+{"query":"日本 飯店","historical":true,"limit":3}
+```
+
+The search covers saved notes in the current chat, shared across its
+topics. Raw journal entries and research notes are outside its scope.
+Use specific space-separated keywords. A match in the text or keys is
+required. An optional `days` filter counts calendar days including today.
+Without it, undated legacy notes can also match.
+
+The score gives up to 50 points for keyword coverage, 30 for freshness
+(15 after 30 days) and 20 for importance. For explicit questions about
+past events, `historical` reduces the freshness component by 90%.
+Results include a derived ID, note date, kind and up to 240 characters
+of text per note. The date records when the note was saved. IDs can
+change when notes are rewritten. Each call returns at most five notes
+within the smaller of 4096 bytes and the configured memory context
+budget. Search runs locally without an embedding service.
+
+Scheduled tasks, Companion and Learning Share have no memory search
+tool. Companion can use unexpired preferences for style only when it
+already has conversation input. Learning Share uses research excerpts.
+
+### Confirming memory changes
+
+In an authorized private Telegram chat with memory enabled, you can ask
+the agent to remember, correct or forget a note. The model can propose
+one change per turn. Review the text in Telegram and confirm or cancel.
+Only the latest proposal in the chat is valid. It expires after ten minutes
+or a restart. A change to the saved notes invalidates the preview.
+
+| Tool | Input | Effect after confirmation |
+| --- | --- | --- |
+| `memory_save` | `content`, optional `kind` | Adds a note with normal importance. The default kind is `fact`. |
+| `memory_update` | `id`, `content` | Replaces one note and refreshes its date and keys. Keeps its kind, pin, importance and expiry. |
+| `memory_delete` | `id` | Removes one note. |
+
+Updates and deletes require an ID returned by `memory_search` in the
+same task. New content must fit on one line within 2000 UTF-8 bytes.
+Duplicate content, unsafe text and changes that would evict other notes
+are rejected. Groups, scheduled tasks, Companion and Learning Share have
+no access to these three tools.
+
+The turn proposing a change stays in short-term history and skips the
+digest journal, including when cancelled. Deleting a note leaves chat
+history, existing journal records and Telegram messages intact. The
+digest and compaction check the last 256 fingerprints of deleted or
+replaced notes, including keyword deletions. This catches repeats with
+minor formatting changes. Paraphrases can still return. Explicitly saving
+or pinning the note again allows that text back. A full `/forget` clears
+the fingerprints and operation history.
 
 ## 5. Commands and budgets cheat sheet
 
@@ -308,6 +356,7 @@ The check-in decider uses the same ranking plus its own inputs (see
 short history ..... one topic, 12 turns / 32 KB, /new clears it
 chat memory ....... whole chat, shared by topics
   /memory ......... show notes + budgets + journal age + retries + loss
+  /memory history   last 64 confirmed tool changes, UTC times and IDs only
   /remember <note>  pin one lasting fact, top importance, never auto-dropped
   /forget [word] .. with a word deletes matches only, bare clears all memory
 ```

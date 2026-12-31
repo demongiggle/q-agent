@@ -119,23 +119,25 @@ type MemoryRetry struct {
 // delivery. Revision changes only when summaries/source eligibility change;
 // concurrent appends and outbox delivery do not invalidate a digest snapshot.
 type ChatMemory struct {
-	Version           int              `json:"version"`
-	Epoch             uint64           `json:"epoch"`
-	Revision          uint64           `json:"revision"`
-	NextSequence      uint64           `json:"next_sequence"`
-	Cursor            uint64           `json:"cursor"`
-	Entries           []MemoryEntry    `json:"entries,omitempty"`
-	Pending           []SourceEvent    `json:"pending,omitempty"`
-	Intent            *ExchangeIntent  `json:"exchange_intent,omitempty"`
-	LastSourceID      string           `json:"last_source_id,omitempty"`
-	LastDigestAt      time.Time        `json:"last_digest_at,omitempty"`
-	Loss              MemoryLoss       `json:"loss"`
-	Overflow          bool             `json:"overflow,omitempty"`
-	Retry             MemoryRetry      `json:"retry"`
-	Notices           []Reply          `json:"notices,omitempty"`
-	LegacyBaseline    bool             `json:"legacy_baseline,omitempty"`
-	MigrationReported bool             `json:"migration_reported,omitempty"`
-	Route             platform.Message `json:"route"`
+	Operations        []MemoryOperation `json:"operations,omitempty"`
+	Suppressed        []string          `json:"suppressed,omitempty"`
+	Version           int               `json:"version"`
+	Epoch             uint64            `json:"epoch"`
+	Revision          uint64            `json:"revision"`
+	NextSequence      uint64            `json:"next_sequence"`
+	Cursor            uint64            `json:"cursor"`
+	Entries           []MemoryEntry     `json:"entries,omitempty"`
+	Pending           []SourceEvent     `json:"pending,omitempty"`
+	Intent            *ExchangeIntent   `json:"exchange_intent,omitempty"`
+	LastSourceID      string            `json:"last_source_id,omitempty"`
+	LastDigestAt      time.Time         `json:"last_digest_at,omitempty"`
+	Loss              MemoryLoss        `json:"loss"`
+	Overflow          bool              `json:"overflow,omitempty"`
+	Retry             MemoryRetry       `json:"retry"`
+	Notices           []Reply           `json:"notices,omitempty"`
+	LegacyBaseline    bool              `json:"legacy_baseline,omitempty"`
+	MigrationReported bool              `json:"migration_reported,omitempty"`
+	Route             platform.Message  `json:"route"`
 }
 
 // PendingBytes measures encoded journal bytes, including labels and JSON escapes.
@@ -467,6 +469,7 @@ func (s *Store) ClearMemory(key string) error {
 	mem.Epoch++
 	mem.Revision++
 	mem.Entries, mem.Pending, mem.Notices = nil, nil, nil
+	mem.Operations, mem.Suppressed = nil, nil
 	mem.Cursor = mem.NextSequence
 	mem.Retry, mem.Loss, mem.Overflow = MemoryRetry{}, MemoryLoss{}, false
 	return s.writeMemory(key, mem)
@@ -497,6 +500,7 @@ func (s *Store) RememberPinned(key, date, text string, maxBytes int) (ChatMemory
 	if err != nil {
 		return mem, err
 	}
+	mem.restoreNote(text)
 	mem.Entries = append(mem.Entries, MemoryEntry{
 		Date: date, Text: text, Kind: "preference",
 		Keys: ExtractMemoryKeys(text), Importance: 5, Pinned: true,
@@ -534,6 +538,7 @@ func (s *Store) ForgetByKeyword(key, keyword string) (int, error) {
 			}
 		}
 		if hit {
+			mem.suppressNote(e.Text)
 			removed++
 			removedBytes += uint64(len(e.Text))
 			continue

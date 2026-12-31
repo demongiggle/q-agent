@@ -212,9 +212,12 @@ func topMemoryEntry(mem state.ChatMemory, tokens map[string]bool) state.MemoryEn
 
 func queryTokens(query string) map[string]bool {
 	tokens := map[string]bool{}
-	for _, w := range strings.Fields(strings.ToLower(query)) {
-		w = strings.Trim(w, ".,!?;:\"'()[]{}<>/-_+*=|@#$%^&~`")
-		if len(w) < 2 || len(w) > 32 {
+	for _, w := range memoryWords(strings.ToLower(query)) {
+		if len(w) < 2 || len(w) > 128 {
+			continue
+		}
+		switch w {
+		case "the", "an", "and", "for", "of", "to", "my", "is", "in", "on", "it", "you", "do", "did", "what", "when", "where", "how", "that", "this", "was", "have", "me", "we", "remember", "user":
 			continue
 		}
 		tokens[w] = true

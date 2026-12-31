@@ -158,6 +158,11 @@ func (r *Runtime) compactMemory(ctx context.Context, provider llm.Provider, mode
 	} else if len(compactedNotes) == 1 && !strings.Contains(compactedNotes[0].Text, "compacted") {
 		compactedNotes[0].Date = date
 	}
+	for _, note := range compactedNotes {
+		if mem.Suppresses(note.Text) {
+			return mem, false, nil
+		}
+	}
 	out := append([]state.MemoryEntry(nil), pinnedOlder...)
 	out = append(out, compactedNotes...)
 	out = append(out, newest)

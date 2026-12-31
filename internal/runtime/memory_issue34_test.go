@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"q-agent/internal/llm"
 	"q-agent/internal/platform"
@@ -16,8 +17,9 @@ import (
 func TestPendingReadableBeforeDigest(t *testing.T) {
 	r, _, _ := digestFixture(t)
 	route := input(1, -10, 7, 1, "")
-	pipelineSource(t, r, route, "today-1", "user prefers oolong tea in the afternoon")
-	history := r.memoryHistory(route, state.Conversation{})
+	now := time.Now()
+	must(t, r.Store.CommitExchange(route, "today-1", state.Conversation{Pairs: []state.Pair{{User: "user prefers oolong tea in the afternoon", Answer: "ok"}}}, now))
+	history := r.memoryHistoryAt(route, state.Conversation{}, "", 2000, now)
 	if len(history) == 0 {
 		t.Fatal("no memory injected")
 	}

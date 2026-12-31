@@ -77,6 +77,7 @@ type Runtime struct {
 	modelMenus        map[string]modelMenu
 	providerMenus     map[string]providerMenu
 	companionMenus    map[string]companionMenu
+	memoryProposals   map[string]memoryProposal
 	scheduleCancel    context.CancelFunc
 	scheduleDone      chan struct{}
 	scheduleWake      chan struct{}
@@ -223,8 +224,10 @@ func (r *Runtime) run(ctx context.Context, m platform.Message, runID string) boo
 					// releases them on completion, cancellation, timeout,
 					// setup failure, or shutdown. Inactive MCP returns
 					// baseTools unchanged (no setup, no sessions).
-					mcpTools := mcpclient.Wrap(baseTools, r.Config, r.Options.Redaction, mcpStdioDial(baseTools, r.Options.Redaction), scheduleCreateName, scheduleListName, scheduleDeleteName, learningRecallName)
-					tools := &learningTools{base: &scheduleTools{base: mcpTools, runtime: r, owner: m}, runtime: r, owner: m}
+					mcpTools := mcpclient.Wrap(baseTools, r.Config, r.Options.Redaction, mcpStdioDial(baseTools, r.Options.Redaction), scheduleCreateName, scheduleListName, scheduleDeleteName, learningRecallName, memorySearchName, memorySaveName, memoryUpdateName, memoryDeleteName)
+					schedules := &scheduleTools{base: mcpTools, runtime: r, owner: m}
+					memory := &memoryTools{scheduleTools: schedules, interactive: runID == ""}
+					tools := &learningTools{base: memory, runtime: r, owner: m}
 					if setter, ok := interface{}(tools).(interface{ SetProcessHooks(process.Hooks) }); ok {
 						interimSequence := 0
 						setter.SetProcessHooks(process.Hooks{
@@ -270,7 +273,7 @@ func (r *Runtime) run(ctx context.Context, m platform.Message, runID string) boo
 						if runID != "" {
 							sourceID = "schedule:" + runID
 						}
-						if r.Config.Memory.Enabled {
+						if r.Config.Memory.Enabled && !memory.editAttempted {
 							err = r.Store.CommitExchange(m, sourceID, conversation, time.Now())
 						} else {
 							err = r.Store.Save(m.ConversationKey(), conversation)
@@ -294,7 +297,7 @@ func (r *Runtime) run(ctx context.Context, m platform.Message, runID string) boo
 							}
 						}
 						// Journal the failure as a digestible lesson (issue #34 pit 5).
-						if r.Config.Memory.Enabled {
+						if r.Config.Memory.Enabled && !memory.editAttempted {
 							failureID := fmt.Sprintf("update:%s:%d:failed", m.Platform, m.UpdateID)
 							if runID != "" {
 								failureID = "schedule:" + runID + ":failed"

@@ -142,7 +142,7 @@ func TestMemoryHistoryLedgerAndReadFailures(t *testing.T) {
 	checkHistory := func(limit int, prefix ...llm.Message) {
 		t.Helper()
 		want := append(prefix, llm.Message{Role: "user", Content: "tea"}, llm.Message{Role: "assistant", Content: "yes"})
-		if got := r.memoryHistoryWithin(owner, conv, "oolong", limit); !reflect.DeepEqual(got, want) {
+		if got := r.memoryHistoryAt(owner, conv, "oolong", limit, at); !reflect.DeepEqual(got, want) {
 			t.Fatalf("limit %d: got %#v want %#v", limit, got, want)
 		}
 	}
