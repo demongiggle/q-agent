@@ -93,6 +93,7 @@ type Runtime struct {
 	proactiveCancel   context.CancelFunc
 	proactiveDone     chan struct{}
 	proactiveMu       sync.Mutex
+	now               func() time.Time
 }
 
 func (r *Runtime) report(err error) {
@@ -224,10 +225,11 @@ func (r *Runtime) run(ctx context.Context, m platform.Message, runID string) boo
 					// releases them on completion, cancellation, timeout,
 					// setup failure, or shutdown. Inactive MCP returns
 					// baseTools unchanged (no setup, no sessions).
-					mcpTools := mcpclient.Wrap(baseTools, r.Config, r.Options.Redaction, mcpStdioDial(baseTools, r.Options.Redaction), scheduleCreateName, scheduleListName, scheduleDeleteName, learningRecallName, memorySearchName, memorySaveName, memoryUpdateName, memoryDeleteName, toolSearchName, toolInvokeName)
+					mcpTools := mcpclient.Wrap(baseTools, r.Config, r.Options.Redaction, mcpStdioDial(baseTools, r.Options.Redaction), scheduleCreateName, scheduleListName, scheduleDeleteName, currentTimeName, learningRecallName, memorySearchName, memorySaveName, memoryUpdateName, memoryDeleteName, toolSearchName, toolInvokeName)
 					schedules := &scheduleTools{base: mcpTools, runtime: r, owner: m}
 					memory := &memoryTools{scheduleTools: schedules, interactive: runID == ""}
-					base := &learningTools{base: memory, runtime: r, owner: m}
+					clock := &timeTools{base: memory, runtime: r, owner: m}
+					base := &learningTools{base: clock, runtime: r, owner: m}
 					tools := &discoveryTools{learningTools: base}
 					if setter, ok := interface{}(tools).(interface{ SetProcessHooks(process.Hooks) }); ok {
 						interimSequence := 0

@@ -28,7 +28,7 @@ tasks that regularly use deferred tools may cost more with discovery on.
 
 The provider receives the usual file, shell, process and web tools, plus
 `memory_search` where eligible. Other authorized tools, including MCP,
-schedules, memory changes and learning recall, are available on demand.
+schedules, time queries, memory changes and learning recall, are available on demand.
 MCP connection and catalog setup still happen at task startup.
 
 For a schedule query the model can call `tool_search` with
@@ -54,16 +54,16 @@ Tool-free background flows stay tool-free.
 
 The test uses the real provider adapters against local scripted servers.
 It lists schedules with a fully enabled private-chat toolbox, first with
-17 built-ins and then with 40 extra synthetic MCP-style schemas. Both
+18 built-ins and then with 40 extra synthetic MCP-style schemas. Both
 modes receive the same final result. Each discovery run searches once,
 then invokes the tool. The native run calls it directly.
 
 | Provider | Extra tools | Schema tokens per request, native → discovery | Total request tokens, native → discovery |
 | --- | ---: | ---: | ---: |
-| SIWC WebSocket | 0 | 2252 → 1336 | 7513 → 8866 |
-| SIWC WebSocket | 40 | 4492 → 1336 | 11993 → 8866 |
-| OpenAI Chat Completions | 0 | 2285 → 1359 | 7607 → 9291 |
-| OpenAI Chat Completions | 40 | 4605 → 1359 | 12247 → 9291 |
+| SIWC WebSocket | 0 | 2369 → 1336 | 7747 → 8875 |
+| SIWC WebSocket | 40 | 4609 → 1336 | 12227 → 8875 |
+| OpenAI Chat Completions | 0 | 2404 → 1359 | 7845 → 9300 |
+| OpenAI Chat Completions | 40 | 4724 → 1359 | 12485 → 9300 |
 
 The request count rose from two to three. The SIWC test verified
 `previous_response_id` and one new input item on every continuation
