@@ -54,7 +54,7 @@ Tool-free background flows stay tool-free.
 
 The test uses the real provider adapters against local scripted servers.
 It lists schedules with a fully enabled private-chat toolbox, first with
-22 built-ins and then with 40 extra synthetic MCP-style schemas. Both
+22 built-ins for a text-only model and then with 40 extra synthetic MCP-style schemas. Both
 modes receive the same final result. Each discovery run searches once,
 then invokes the tool. The native run calls it directly.
 

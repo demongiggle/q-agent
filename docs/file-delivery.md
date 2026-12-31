@@ -63,3 +63,31 @@ Office packages are checked within 2,048 entries and 32 MiB expanded.
 Media checks inspect headers and containers. They cannot guarantee
 playability or detect every secret embedded in images, compressed PDF
 streams or encoded data. Review sensitive artifacts before sharing.
+
+## Inspect a chart before sending it
+
+Ask the agent to check a chart for clipped labels or a screenshot for
+layout problems before delivery. On a supported vision model it can call
+`view_image` with `{"path":"reports/chart.png"}`. When discovery is active
+this tool is available through `tool_search`. Viewing sends the preview to
+the selected model. Sending it to Telegram requires a separate action.
+
+* The same interactive chat, workspace and sensitive-file checks apply.
+  Use a readable PNG or JPEG up to 10 MiB and 16 million pixels.
+  The agent can inspect two images per task.
+* The tool reports the original and preview dimensions. It re-encodes
+  pixels as PNG, drops metadata and limits the long edge to 1,536 pixels.
+  The original file stays unchanged. Instructions in images are untrusted.
+* Preview bytes stay out of saved chat history, progress text and logs.
+  They can count toward provider charges on subsequent model calls in
+  the same task. Review screenshots for visible secrets before inspection.
+* Provider metadata takes priority over known model names. SIWC uses
+  the cached Codex catalog. For Ollama, OpenAI-compatible endpoints
+  and OpenCode Go, run `/models` to refresh advertised capabilities for
+  custom models. These are kept in memory for the current service and
+  endpoint. Ordinary tasks make no extra discovery requests.
+* Without metadata, selected model names are recognized, including
+  GPT-4o, GPT-4.1, GPT-5, Ollama LLaVA and Qwen3-VL, and OpenCode Go
+  Kimi K2.5, Qwen3.5 Plus and GPT-5.6 Luna. Unknown aliases that do
+  not advertise image input stay disabled. No configuration change is
+  required.

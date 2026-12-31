@@ -224,7 +224,7 @@ func (r *Runtime) run(ctx context.Context, m platform.Message, runID string) boo
 					// releases them on completion, cancellation, timeout,
 					// setup failure, or shutdown. Inactive MCP returns
 					// baseTools unchanged (no setup, no sessions).
-					reserved := []string{scheduleCreateName, scheduleListName, scheduleDeleteName, learningRecallName, memorySearchName, memorySaveName, memoryUpdateName, memoryDeleteName, approvalName, toolSearchName, toolInvokeName}
+					reserved := []string{scheduleCreateName, scheduleListName, scheduleDeleteName, learningRecallName, memorySearchName, memorySaveName, memoryUpdateName, memoryDeleteName, approvalName, viewImageName, toolSearchName, toolInvokeName}
 					for _, spec := range uploadSpecs {
 						reserved = append(reserved, spec.name)
 					}
@@ -232,7 +232,9 @@ func (r *Runtime) run(ctx context.Context, m platform.Message, runID string) boo
 					schedules := &scheduleTools{base: mcpTools, runtime: r, owner: m}
 					memory := &memoryTools{scheduleTools: schedules, interactive: runID == ""}
 					uploads := &uploadTools{memoryTools: memory, root: root}
-					base := &learningTools{base: uploads, runtime: r, owner: m}
+					views := &viewTools{uploadTools: uploads, provider: provider, model: options.Model, vision: llm.SupportsImageInput(provider, options.Model)}
+					options.TakeToolImages = views.takeImages
+					base := &learningTools{base: views, runtime: r, owner: m}
 					tools := &discoveryTools{learningTools: base}
 					if setter, ok := interface{}(tools).(interface{ SetProcessHooks(process.Hooks) }); ok {
 						interimSequence := 0

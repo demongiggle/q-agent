@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -16,6 +17,7 @@ import (
 const ollamaThinkingCapability = "thinking"
 
 type ollamaProvider struct {
+	vision       *ImageCapabilities
 	baseURL      string
 	client       HTTPDoer
 	capabilityMu sync.RWMutex
@@ -29,7 +31,7 @@ func newOllama(config Config) (Provider, error) {
 	if baseURL == "" {
 		baseURL = "http://127.0.0.1:11434"
 	}
-	return &ollamaProvider{baseURL: baseURL, client: httpClient(config), capabilities: make(map[string]ThinkingCapability)}, nil
+	return &ollamaProvider{vision: config.ImageCapabilities, baseURL: baseURL, client: httpClient(config), capabilities: make(map[string]ThinkingCapability)}, nil
 }
 
 func (p *ollamaProvider) Name() string { return "ollama" }
@@ -74,6 +76,7 @@ func (p *ollamaProvider) Models(ctx context.Context) ([]string, error) {
 	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
 		return nil, fmt.Errorf("decode ollama models: %w", err)
 	}
+	vision := map[string]bool{}
 	models := make([]string, 0, len(payload.Models))
 	for _, model := range payload.Models {
 		if err := ctx.Err(); err != nil {
@@ -88,9 +91,13 @@ func (p *ollamaProvider) Models(ctx context.Context) ([]string, error) {
 				// /api/show is available.
 				capabilities = p.showModelCapabilities(ctx, model.Name)
 			}
+			if capabilities != nil {
+				vision[model.Name] = slices.ContainsFunc(*capabilities, func(c string) bool { return strings.EqualFold(c, "vision") })
+			}
 			p.rememberThinkingCapability(model.Name, ollamaThinkingCapabilityForModel(model.Name, capabilities))
 		}
 	}
+	p.vision.replace(p.Name(), p.baseURL, vision)
 	return models, nil
 }
 

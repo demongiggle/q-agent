@@ -169,7 +169,8 @@ type Config struct {
 	ChatGPTTransport string
 	// ModelMeta supplies exact-model reasoning choices from Models.dev. Request
 	// and replay formats remain in qcode's provider adapters.
-	ModelMeta *ProviderModelMeta
+	ModelMeta         *ProviderModelMeta
+	ImageCapabilities *ImageCapabilities
 }
 
 type HTTPDoer interface {
