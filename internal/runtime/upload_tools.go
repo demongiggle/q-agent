@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -24,6 +25,7 @@ var uploadSpecs = []struct{ name, kind, formats string }{
 
 type uploadTools struct {
 	*memoryTools
+	interactionState
 	taskID    string
 	root      string
 	queued    map[[32]byte]bool
@@ -43,7 +45,7 @@ func (t *uploadTools) SystemPrompt() string {
 }
 
 func (t *uploadTools) Schemas() []llm.Tool {
-	tools := t.memoryTools.Schemas()
+	tools := append(t.memoryTools.Schemas(), t.interactionSchemas()...)
 	if !t.enabledForUpload() {
 		return tools
 	}
@@ -58,6 +60,9 @@ func (t *uploadTools) Schemas() []llm.Tool {
 }
 
 func (t *uploadTools) Execute(ctx context.Context, call llm.ToolCall) (string, error) {
+	if slices.Contains(interactionNames, call.Name) {
+		return t.interact(ctx, call)
+	}
 	for _, spec := range uploadSpecs {
 		if call.Name == spec.name {
 			return t.queueAttachment(ctx, call, spec.kind)

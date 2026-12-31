@@ -424,3 +424,28 @@ func (c *Client) SendPhoto(ctx context.Context, m platform.Message, localPath, r
 	}
 	return nil
 }
+
+// SendQuestion returns the message ID used to bind replies to one live
+// question. Only server-generated callback data can appear on the keyboard.
+func (c *Client) SendQuestion(ctx context.Context, m platform.Message, text string, kb *platform.InlineKeyboard) (int64, error) {
+	input := basePayload(m, text)
+	delete(input, "parse_mode")
+	input["reply_parameters"] = map[string]any{"message_id": m.MessageID}
+	if kb == nil {
+		input["reply_markup"] = map[string]bool{"force_reply": true, "selective": true}
+	} else {
+		input["reply_markup"] = kb
+	}
+	var msg struct {
+		ID int64 `json:"message_id"`
+	}
+	err := c.call(ctx, "sendMessage", input, &msg)
+	return msg.ID, err
+}
+
+func (c *Client) React(ctx context.Context, m platform.Message, emoji string) error {
+	return c.call(ctx, "setMessageReaction", map[string]any{
+		"chat_id": m.ChatID, "message_id": m.MessageID,
+		"reaction": []map[string]string{{"type": "emoji", "emoji": emoji}},
+	}, nil)
+}

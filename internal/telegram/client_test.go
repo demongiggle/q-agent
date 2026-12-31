@@ -281,3 +281,62 @@ func TestSendFallbackOnParseError(t *testing.T) {
 		t.Fatalf("calls=%d", calls)
 	}
 }
+
+func TestQuestionAndReactionClient(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Error(err)
+			return
+		}
+		if payload["chat_id"] != float64(-10) {
+			t.Error("chat")
+		}
+		switch r.URL.Path {
+		case "/bottoken/sendMessage":
+			if payload["message_thread_id"] != float64(7) || payload["parse_mode"] != nil || payload["reply_parameters"].(map[string]any)["message_id"] != float64(24) {
+				t.Error(payload)
+			}
+			markup := payload["reply_markup"].(map[string]any)
+			if payload["text"] == "<text>" {
+				if markup["selective"] != true || markup["force_reply"] != true {
+					t.Error(markup)
+				}
+			} else if markup["inline_keyboard"] == nil {
+				t.Error(markup)
+			}
+			w.Write([]byte(`{"ok":true,"result":{"message_id":101}}`))
+		case "/bottoken/setMessageReaction":
+			if payload["message_id"] != float64(24) || payload["reaction"].([]any)[0].(map[string]any)["emoji"] != "👍" {
+				t.Error(payload)
+			}
+			w.Write([]byte(`{"ok":true,"result":true}`))
+		default:
+			t.Error(r.URL.Path)
+		}
+	}))
+	defer server.Close()
+	c := New("token")
+	c.BaseURL = server.URL
+	m := platform.Message{ChatID: -10, TopicID: 7, MessageID: 24}
+	if id, err := c.SendQuestion(t.Context(), m, "<text>", nil); id != 101 || err != nil {
+		t.Fatal(id, err)
+	}
+	if id, err := c.SendQuestion(t.Context(), m, "pick", &platform.InlineKeyboard{Rows: [][]platform.InlineButton{{{Text: "a", Data: "question:x:pick:0"}}}}); id != 101 || err != nil {
+		t.Fatal(id, err)
+	}
+	if err := c.React(t.Context(), m, "👍"); err != nil {
+		t.Fatal(err)
+	}
+	bot := User{ID: 99, IsBot: true}
+	user := User{ID: 42}
+	prompt := &Message{ID: 101, Text: "question", From: &bot, Chat: Chat{ID: -10, Type: "supergroup", IsForum: true}, IsTopicMessage: true, TopicID: 7}
+	reply, ok := Normalize(Update{Message: &Message{From: &user, Text: "reply", Reply: prompt, Chat: prompt.Chat, IsTopicMessage: true, TopicID: 7}}, bot)
+	if !ok || reply.ReplyTo == nil || reply.ReplyTo.MessageID != 101 || !reply.ReplyTo.FromSelf {
+		t.Fatal(reply)
+	}
+	click, ok := Normalize(Update{Callback: &CallbackQuery{ID: "click", From: &user, Message: prompt, Data: "question:x:pick:0"}}, bot)
+	if !ok || click.MessageID != 101 || click.TopicID != 7 || click.UserID != 42 {
+		t.Fatal(click)
+	}
+}

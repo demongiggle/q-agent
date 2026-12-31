@@ -252,6 +252,8 @@ func (r *Runtime) handleCallback(ctx context.Context, m platform.Message) error 
 		return r.handleModelCallback(ctx, m, parts)
 	case "providers":
 		return r.handleProviderCallback(ctx, m, parts)
+	case "question":
+		return r.answerButton(ctx, m, parts)
 	case "approval":
 		return r.handleApprovalCallback(ctx, m, parts)
 	case "companion":

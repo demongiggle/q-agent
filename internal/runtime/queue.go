@@ -85,7 +85,12 @@ func (r *Runtime) cancelQueuedLocked(m platform.Message) int {
 // still-busy workspace does not block queued tasks for free workspaces.
 // Caller holds mu.
 func (r *Runtime) drainQueuedLocked(parentCtx context.Context) {
-	if r.closed || parentCtx.Err() != nil {
+	if r.closed {
+		return
+	}
+	// Other waiting chats can have different parent contexts.
+	r.resumeQuestionsLocked()
+	if parentCtx.Err() != nil {
 		return
 	}
 	if len(r.queued) == 0 {
@@ -101,7 +106,7 @@ func (r *Runtime) drainQueuedLocked(parentCtx context.Context) {
 		}
 		q := r.queued[i]
 		qKey := q.WorkspaceKey()
-		if _, busy := r.active[qKey]; busy || len(r.active) >= limit {
+		if _, busy := r.active[qKey]; busy || r.runningLocked() >= limit {
 			i++
 			continue
 		}

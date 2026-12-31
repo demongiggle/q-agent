@@ -43,6 +43,8 @@ type Maintenance interface {
 	Busy() bool
 }
 type task struct {
+	parent        context.Context
+	updateID      int64
 	topic         int64
 	user          int64
 	ctx           context.Context
@@ -77,6 +79,7 @@ type Runtime struct {
 	modelMenus        map[string]modelMenu
 	providerMenus     map[string]providerMenu
 	companionMenus    map[string]companionMenu
+	questions         map[string]*question
 	approvals         map[string]pendingApproval
 	scheduleCancel    context.CancelFunc
 	scheduleDone      chan struct{}
@@ -225,6 +228,7 @@ func (r *Runtime) run(ctx context.Context, m platform.Message, runID string) boo
 					// setup failure, or shutdown. Inactive MCP returns
 					// baseTools unchanged (no setup, no sessions).
 					reserved := []string{scheduleCreateName, scheduleListName, scheduleDeleteName, schedulePauseName, scheduleResumeName, scheduleUpdateName, learningRecallName, memorySearchName, memorySaveName, memoryUpdateName, memoryDeleteName, approvalName, viewImageName, toolSearchName, toolInvokeName}
+					reserved = append(reserved, interactionNames...)
 					reserved = append(reserved, taskNames...)
 					reserved = append(reserved, conversationNames...)
 					for _, spec := range uploadSpecs {

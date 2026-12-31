@@ -135,7 +135,7 @@ func (r *Runtime) admitInbound(ctx context.Context, m platform.Message) error {
 		r.mu.Unlock()
 		return err
 	}
-	if busy || len(r.active) >= limit {
+	if busy || r.runningLocked() >= limit {
 		err := r.queueTaskLocked(m)
 		r.mu.Unlock()
 		return err

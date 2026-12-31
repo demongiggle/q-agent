@@ -28,7 +28,7 @@ tasks that regularly use deferred tools may cost more with discovery on.
 
 The provider receives the usual file, shell, process and web tools, plus
 `memory_search`, [`update_plan`](tasks.md) and [`send_file`](file-delivery.md) where eligible. Other authorized tools, including MCP, [glob and apply_patch](operations.md#workspace-patterns-and-multi-file-edits),
-media uploads, [transcript lookup](memory.md#searchable-transcripts), schedules, approval requests, memory changes and learning recall, are available on demand.
+[Telegram interactions](operations.md#telegram-interactions), media uploads, [transcript lookup](memory.md#searchable-transcripts), schedules, approval requests, memory changes and learning recall, are available on demand.
 MCP connection and catalog setup still happen at task startup.
 
 For a schedule query the model can call `tool_search` with
@@ -54,16 +54,16 @@ Tool-free background flows stay tool-free.
 
 The test uses the real provider adapters against local scripted servers.
 It lists schedules with a fully enabled private-chat toolbox, first with
-36 built-ins for a text-only model and then with 40 extra synthetic MCP-style schemas. With this catalog, auto enables discovery in both cases. Both
+40 built-ins for a text-only model and then with 40 extra synthetic MCP-style schemas. With this catalog, auto enables discovery in both cases. Both
 modes receive the same final result. Each discovery run searches once,
 then invokes the tool. The native run calls it directly.
 
 | Provider | Extra tools | Schema tokens per request, native → discovery | Total request tokens, native → discovery |
 | --- | ---: | ---: | ---: |
-| SIWC WebSocket | 0 | 4280 → 1618 | 11871 → 10189 |
-| SIWC WebSocket | 40 | 6520 → 1618 | 16351 → 10189 |
-| OpenAI Chat Completions | 0 | 4351 → 1645 | 12041 → 10626 |
-| OpenAI Chat Completions | 40 | 6671 → 1645 | 16681 → 10626 |
+| SIWC WebSocket | 0 | 4629 → 1618 | 12569 → 10225 |
+| SIWC WebSocket | 40 | 6869 → 1618 | 17049 → 10225 |
+| OpenAI Chat Completions | 0 | 4708 → 1645 | 12755 → 10662 |
+| OpenAI Chat Completions | 40 | 7028 → 1645 | 17395 → 10662 |
 
 The request count rose from two to three. The SIWC test verified
 `previous_response_id` and one new input item on every continuation
