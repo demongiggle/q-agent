@@ -19,6 +19,7 @@ const MaxUploadBytes = 20 << 20
 // Each upload occupies one independent outbox slot. Bytes live outside
 // the workspace so later edits cannot change an already queued delivery.
 type Upload struct {
+	TaskID    string   `json:"task_id,omitempty"`
 	Kind      string   `json:"kind"`
 	Name      string   `json:"name"`
 	Caption   string   `json:"caption,omitempty"`
@@ -40,12 +41,16 @@ func (s *Store) uploadPath(id string) string {
 }
 
 func (s *Store) QueueUpload(ctx context.Context, m platform.Message, kind, name, caption string, data []byte) error {
+	return s.QueueTaskUpload(ctx, m, "", kind, name, caption, data)
+}
+
+func (s *Store) QueueTaskUpload(ctx context.Context, m platform.Message, taskID, kind, name, caption string, data []byte) error {
 	if len(data) == 0 || len(data) > MaxUploadBytes || ctx.Err() != nil {
 		return fmt.Errorf("invalid or cancelled upload")
 	}
 	id := "upload:" + rand.Text()
 	path := s.uploadPath(id)
-	u := Upload{Kind: kind, Name: name, Caption: caption, Size: len(data), Digest: sha256.Sum256(data)}
+	u := Upload{TaskID: taskID, Kind: kind, Name: name, Caption: caption, Size: len(data), Digest: sha256.Sum256(data)}
 	if err := atomicBytes(path, data); err != nil {
 		return err
 	}
@@ -60,6 +65,16 @@ func (s *Store) QueueUpload(ctx context.Context, m platform.Message, kind, name,
 	if count >= 32 || ctx.Err() != nil {
 		os.Remove(path)
 		return fmt.Errorf("upload queue full or request cancelled")
+	}
+	if taskID != "" {
+		tool := "send_" + kind
+		if kind == "document" {
+			tool = "send_file"
+		}
+		if err := s.beginEffectLocked(m, taskID, tool+" "+UTF8Prefix(name, 40), uploadKey(u.Digest)); err != nil {
+			os.Remove(path)
+			return err
+		}
 	}
 	route := platform.Message{Platform: m.Platform, ChatID: m.ChatID, UserID: m.UserID, TopicID: m.TopicID, UpdateID: m.UpdateID}
 	next := append(append([]Reply(nil), s.outbox...), Reply{ID: id, Route: route, Upload: &u})
@@ -101,12 +116,30 @@ func (s *Store) UploadBytes(id string, u Upload) ([]byte, error) {
 // On failure, atomically replace the upload with a normal text notice.
 // A failed notice can be deferred without blocking subsequent replies.
 func (s *Store) FinishUpload(id, notice string) error {
+	status := "unknown"
+	if notice == "" {
+		status = "delivered"
+	}
+	return s.finishUpload(id, notice, status)
+}
+func (s *Store) RejectUpload(id, notice string) error {
+	return s.finishUpload(id, notice, "rejected")
+}
+func (s *Store) finishUpload(id, notice, status string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.outbox) == 0 || s.outbox[0].ID != id || s.outbox[0].Upload == nil || !s.outbox[0].Upload.Attempted {
 		return fmt.Errorf("upload unavailable")
 	}
 	next := append([]Reply(nil), s.outbox...)
+	if status != "unknown" {
+		u := next[0].Upload
+		if u.TaskID != "" {
+			if err := s.finishEffectLocked(next[0].Route, u.TaskID, uploadKey(u.Digest), status); err != nil {
+				return err
+			}
+		}
+	}
 	if notice == "" {
 		next = next[1:]
 	} else {

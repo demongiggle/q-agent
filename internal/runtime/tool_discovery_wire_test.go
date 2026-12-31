@@ -65,7 +65,8 @@ func testDiscoveryWire(t *testing.T, provider string, extra int, enabled, view b
 	}
 	memory := &memoryTools{scheduleTools: &scheduleTools{base: base, runtime: r, owner: m}, interactive: true}
 	uploads := &uploadTools{memoryTools: memory, root: t.TempDir()}
-	all := &learningTools{base: uploads, runtime: r, owner: m}
+	plans := &taskTools{viewTools: &viewTools{uploadTools: uploads}}
+	all := &learningTools{base: plans, runtime: r, owner: m}
 	toolbox := &discoveryTools{learningTools: all}
 	// The full private chat now crosses the auto threshold even without MCP.
 	// Override only for the native comparison. Small catalogs are covered
@@ -163,7 +164,7 @@ func testDiscoveryWire(t *testing.T, provider string, extra int, enabled, view b
 	if view {
 		opts.Model = "gpt-4o"
 		v := &viewTools{uploadTools: uploads, provider: p, model: opts.Model, vision: llm.SupportsImageInput(p, opts.Model)}
-		all.base = v
+		plans.viewTools = v
 		opts.TakeToolImages = v.takeImages
 	}
 	result, err := agent.Run(ctx, p, toolbox, nil, m.Text, opts)
