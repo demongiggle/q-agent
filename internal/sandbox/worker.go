@@ -25,18 +25,7 @@ func Worker(mode string, in io.Reader, out io.Writer) error {
 	case mcpStdioMode:
 		return mcpStdioWorker(in, out)
 	case "tool":
-		var request localtools.Request
-		d := json.NewDecoder(io.LimitReader(in, 1<<20))
-		d.DisallowUnknownFields()
-		if err := d.Decode(&request); err != nil {
-			return err
-		}
-		output, err := localtools.Execute(context.Background(), request.Call, localtools.Options{WorkingDir: "/workspace", ShellTimeout: request.ShellTimeout})
-		response := localtools.Response{Output: output}
-		if err != nil {
-			response.Error = localtools.Limit(err.Error())
-		}
-		return json.NewEncoder(out).Encode(response)
+		return runToolRequest(in, out, "/workspace")
 	case "extract":
 		return Extract("/image.tar", "/target")
 	case "remove":
@@ -309,4 +298,19 @@ func Extract(archive, root string) error {
 	}
 	// Keep mount destinations regular and initially present in the image.
 	return os.WriteFile(filepath.Join(root, ".q-agent-worker"), nil, 0555)
+}
+
+func runToolRequest(in io.Reader, out io.Writer, dir string) error {
+	var request localtools.Request
+	d := json.NewDecoder(io.LimitReader(in, 1<<20))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&request); err != nil {
+		return err
+	}
+	output, err := localtools.Execute(context.Background(), request.Call, localtools.Options{WorkingDir: dir, ShellTimeout: request.ShellTimeout})
+	response := localtools.Response{Output: output}
+	if err != nil {
+		response.Error = localtools.Limit(err.Error())
+	}
+	return json.NewEncoder(out).Encode(response)
 }

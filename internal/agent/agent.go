@@ -309,7 +309,7 @@ func Run(ctx context.Context, provider llm.Provider, tools Tools, history []llm.
 				o.logf("[TOOL] Tool completed | name=%q duration=%s", o.redactTerminal(call.Name), toolElapsed.Truncate(time.Millisecond))
 			}
 			// Match qcode's reset after successful changes to the workspace.
-			if toolErr == nil && (call.Name == "write" || call.Name == "edit" || call.Name == "shell") {
+			if toolErr == nil && (call.Name == "write" || call.Name == "edit" || isPatch(call) || call.Name == "shell") {
 				identical = map[string]int{fingerprint: identical[fingerprint]}
 			}
 			messages = append(messages, llm.Message{Role: "tool", Content: trust.Wrap(call.Name, localtools.Limit(output)), Origin: call.Name, Untrusted: true, Name: call.Name, ToolCallID: call.ID})
@@ -325,6 +325,16 @@ func Run(ctx context.Context, provider llm.Provider, tools Tools, history []llm.
 	o.logf("[RUN] Model step limit reached | max_steps=%d tool_calls=%d elapsed=%s", o.MaxSteps, result.ToolCalls, time.Since(runStart).Truncate(time.Millisecond))
 	return result, fmt.Errorf("reached the maximum of %d model steps", o.MaxSteps)
 }
+func isPatch(call llm.ToolCall) bool {
+	if call.Name != "tool_invoke" {
+		return call.Name == "apply_patch"
+	}
+	var a struct {
+		Name string `json:"name"`
+	}
+	return json.Unmarshal(call.Arguments, &a) == nil && a.Name == "apply_patch"
+}
+
 func toolFingerprint(call llm.ToolCall) string {
 	var value any
 	if json.Unmarshal(call.Arguments, &value) == nil {
