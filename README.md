@@ -71,6 +71,7 @@ Full rules in [operations](docs/operations.md#3-talking-to-the-bot).
 - Schedules: one-time reminders and daily/weekly/monthly/yearly agent tasks by asking; list/delete in chat.
 - Memory: short-term context per topic plus nightly notes per chat (`/memory`, `/forget`).
 - Photos & files: photos (up to 2 per message, 10 MB each) and documents, video, audio, voice saved to `inbox/` for vision + tools (5 files, 20 MB each, 100 MB per chat, cleared daily).
+- [File delivery](docs/file-delivery.md) sends reports, photos, audio and video to the requesting Telegram chat and topic.
 - Interactive sessions: PTY/pipe process sessions (`shell` + `process`), incl. login flows.
 - Control: live `Working…` progress, steer running tasks with follow-up text, `/cancel`, `/new`.
 - MCP: optional external tool servers over stdio or Streamable HTTP (off by default) — [details](#mcp-servers-optional).

@@ -77,7 +77,7 @@ type Runtime struct {
 	modelMenus        map[string]modelMenu
 	providerMenus     map[string]providerMenu
 	companionMenus    map[string]companionMenu
-	memoryProposals   map[string]memoryProposal
+	approvals         map[string]pendingApproval
 	scheduleCancel    context.CancelFunc
 	scheduleDone      chan struct{}
 	scheduleWake      chan struct{}
@@ -224,10 +224,16 @@ func (r *Runtime) run(ctx context.Context, m platform.Message, runID string) boo
 					// releases them on completion, cancellation, timeout,
 					// setup failure, or shutdown. Inactive MCP returns
 					// baseTools unchanged (no setup, no sessions).
-					mcpTools := mcpclient.Wrap(baseTools, r.Config, r.Options.Redaction, mcpStdioDial(baseTools, r.Options.Redaction), scheduleCreateName, scheduleListName, scheduleDeleteName, learningRecallName, memorySearchName, memorySaveName, memoryUpdateName, memoryDeleteName)
+					reserved := []string{scheduleCreateName, scheduleListName, scheduleDeleteName, learningRecallName, memorySearchName, memorySaveName, memoryUpdateName, memoryDeleteName, approvalName, toolSearchName, toolInvokeName}
+					for _, spec := range uploadSpecs {
+						reserved = append(reserved, spec.name)
+					}
+					mcpTools := mcpclient.Wrap(baseTools, r.Config, r.Options.Redaction, mcpStdioDial(baseTools, r.Options.Redaction), reserved...)
 					schedules := &scheduleTools{base: mcpTools, runtime: r, owner: m}
 					memory := &memoryTools{scheduleTools: schedules, interactive: runID == ""}
-					tools := &learningTools{base: memory, runtime: r, owner: m}
+					uploads := &uploadTools{memoryTools: memory, root: root}
+					base := &learningTools{base: uploads, runtime: r, owner: m}
+					tools := &discoveryTools{learningTools: base}
 					if setter, ok := interface{}(tools).(interface{ SetProcessHooks(process.Hooks) }); ok {
 						interimSequence := 0
 						setter.SetProcessHooks(process.Hooks{
@@ -250,6 +256,9 @@ func (r *Runtime) run(ctx context.Context, m platform.Message, runID string) boo
 					// A cancelled run must not leave a shell prompt parked.
 					defer func() {
 						r.mu.Lock()
+						if p, ok := r.approvals[m.WorkspaceKey()]; ok && p.task == m.UpdateID && ctx.Err() != nil {
+							r.dropApprovalLocked(m.WorkspaceKey())
+						}
 						if dec, ok := r.shellPrompts[m.WorkspaceKey()]; ok && dec.owner.UpdateID == m.UpdateID {
 							delete(r.shellPrompts, m.WorkspaceKey())
 							select {
@@ -265,6 +274,12 @@ func (r *Runtime) run(ctx context.Context, m platform.Message, runID string) boo
 						r.logf("[MCP] Task tools | update=%d %s", m.UpdateID, r.Options.Redaction.Text(redaction.Terminal, summarizer.Summary()))
 					}
 					answer = result.Answer
+					if uploads.attempted {
+						answer = telegram.SkipLocalPhotos(answer)
+						if strings.TrimSpace(answer) == "" && len(uploads.queued) > 0 {
+							answer = "附件已排入傳送佇列。"
+						}
+					}
 					runErr = err
 					if err == nil {
 						r.logf("[RUN] Agent result received | update=%d elapsed=%s steps=%d tool_calls=%d", m.UpdateID, time.Since(runStart).Truncate(time.Millisecond), result.ModelSteps, result.ToolCalls)
@@ -378,6 +393,9 @@ func (r *Runtime) run(ctx context.Context, m platform.Message, runID string) boo
 func (r *Runtime) Close() {
 	r.mu.Lock()
 	r.closed = true
+	for key := range r.approvals {
+		r.dropApprovalLocked(key)
+	}
 	r.queued = nil
 	if r.scheduleCancel != nil {
 		r.scheduleCancel()

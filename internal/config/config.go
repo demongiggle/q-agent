@@ -59,12 +59,31 @@ type Sandbox struct {
 	NewGIDMap  string `toml:"newgidmap"`
 	MMdebstrap string `toml:"mmdebstrap"`
 }
+
+// DiscoveryMode also reads the original TOML boolean setting.
+type DiscoveryMode string
+
+func (m *DiscoveryMode) UnmarshalText(raw []byte) error {
+	switch string(raw) {
+	case "auto", "always", "never":
+		*m = DiscoveryMode(raw)
+	case "true":
+		*m = "always"
+	case "false":
+		*m = "never"
+	default:
+		return fmt.Errorf("limits.tool_discovery must be auto, always or never")
+	}
+	return nil
+}
+
 type Limits struct {
-	MaxSteps               int    `toml:"max_steps"`
-	MaxConcurrent          int    `toml:"max_concurrent"`
-	TaskTimeout            string `toml:"task_timeout"`
-	InteractiveTaskTimeout string `toml:"interactive_task_timeout"`
-	ShellTimeout           string `toml:"shell_timeout"`
+	ToolDiscovery          DiscoveryMode `toml:"tool_discovery"`
+	MaxSteps               int           `toml:"max_steps"`
+	MaxConcurrent          int           `toml:"max_concurrent"`
+	TaskTimeout            string        `toml:"task_timeout"`
+	InteractiveTaskTimeout string        `toml:"interactive_task_timeout"`
+	ShellTimeout           string        `toml:"shell_timeout"`
 	// How long to wait for an extend/kill reply after a shell timeout prompt.
 	// Empty defaults to 90s. Must parse as a positive duration when set.
 	ShellPromptTimeout string `toml:"shell_prompt_timeout"`
@@ -132,7 +151,7 @@ type Proactive struct {
 }
 
 func Defaults() Config {
-	return Config{StateDir: "~/.local/share/q-agent", Provider: Provider{Name: "ollama", Model: "qwen3"}, Telegram: Telegram{TokenEnv: "TELEGRAM_BOT_TOKEN"}, Sandbox: Sandbox{Bubblewrap: "bwrap", NewUIDMap: "newuidmap", NewGIDMap: "newgidmap", MMdebstrap: "mmdebstrap"}, Limits: Limits{MaxSteps: 8, MaxConcurrent: 2, TaskTimeout: "5m", InteractiveTaskTimeout: "15m", ShellTimeout: "2m", ShellPromptTimeout: "90s", ShellMaxExtends: 2}, Memory: Memory{Enabled: true, DigestAt: "00:00", MaxBytes: 32768, MaxContextBytes: 6000, MaxPendingBytes: 4 << 20}, Proactive: Proactive{Enabled: true, ActiveTime: "09:00-22:00", MaxPerDay: 1, Cooldown: "6h", SkipRecentActivity: "60m", Kinds: []string{"reminder", "warmth", "comfort", "suggestion"}, GroupPolicy: "conservative", RecentWindow: "12h", RecentMaxMessages: 200, RecentMaxBytes: 32768}, Learning: Learning{IdleWait: "30m"}}
+	return Config{StateDir: "~/.local/share/q-agent", Provider: Provider{Name: "ollama", Model: "qwen3"}, Telegram: Telegram{TokenEnv: "TELEGRAM_BOT_TOKEN"}, Sandbox: Sandbox{Bubblewrap: "bwrap", NewUIDMap: "newuidmap", NewGIDMap: "newgidmap", MMdebstrap: "mmdebstrap"}, Limits: Limits{ToolDiscovery: "auto", MaxSteps: 8, MaxConcurrent: 2, TaskTimeout: "5m", InteractiveTaskTimeout: "15m", ShellTimeout: "2m", ShellPromptTimeout: "90s", ShellMaxExtends: 2}, Memory: Memory{Enabled: true, DigestAt: "00:00", MaxBytes: 32768, MaxContextBytes: 6000, MaxPendingBytes: 4 << 20}, Proactive: Proactive{Enabled: true, ActiveTime: "09:00-22:00", MaxPerDay: 1, Cooldown: "6h", SkipRecentActivity: "60m", Kinds: []string{"reminder", "warmth", "comfort", "suggestion"}, GroupPolicy: "conservative", RecentWindow: "12h", RecentMaxMessages: 200, RecentMaxBytes: 32768}, Learning: Learning{IdleWait: "30m"}}
 }
 func Load(path string) (Config, error) {
 	c := Defaults()

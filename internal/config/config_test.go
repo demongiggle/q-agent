@@ -197,3 +197,24 @@ func TestChatGPTTransport(t *testing.T) {
 		}
 	}
 }
+
+func TestToolDiscoveryModes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	for raw, want := range map[string]string{"": "auto", "'auto'": "auto", "'always'": "always", "'never'": "never", "true": "always", "false": "never", "'sometimes'": "", "1": "", "''": ""} {
+		data := "[limits]\n"
+		if raw != "" {
+			data += "tool_discovery = " + raw + "\n"
+		}
+		writeConfig(t, path, data)
+		cfg, err := Load(path)
+		if want == "" {
+			if err == nil {
+				t.Errorf("accepted %q", raw)
+			}
+			continue
+		}
+		if err != nil || string(cfg.Limits.ToolDiscovery) != want || Values(cfg)["limits.tool_discovery"] != want {
+			t.Fatalf("%q: got %q, err=%v", raw, cfg.Limits.ToolDiscovery, err)
+		}
+	}
+}

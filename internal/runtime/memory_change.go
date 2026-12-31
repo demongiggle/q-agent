@@ -2,7 +2,6 @@ package runtime
 
 import (
 	"context"
-	"crypto/rand"
 	"fmt"
 	"html"
 	"strings"
@@ -10,7 +9,6 @@ import (
 	"unicode"
 
 	"q-agent/internal/llm"
-	"q-agent/internal/platform"
 	"q-agent/internal/redaction"
 	"q-agent/internal/state"
 	"q-agent/internal/trust"
@@ -22,20 +20,8 @@ const (
 	memoryDeleteName = "memory_delete"
 )
 
-type memorySink interface {
-	modelSink
-	SendKeyboard(context.Context, platform.Message, string, *platform.InlineKeyboard) error
-}
-
-type memoryProposal struct {
-	token   string
-	topic   int64
-	expires time.Time
-	change  state.MemoryChange
-}
-
 func (t *memoryTools) canPropose() bool {
-	_, ok := t.runtime.Sink.(memorySink)
+	_, ok := t.runtime.Sink.(approvalSink)
 	return ok && t.enabled() && t.owner.ChatID > 0
 }
 
@@ -130,62 +116,24 @@ func (t *memoryTools) propose(ctx context.Context, call llm.ToolCall) (string, e
 	if c.Content != "" {
 		preview += "新內容\n<pre>" + html.EscapeString(c.Content) + "</pre>\n"
 	}
-	preview += "10 分鐘內按下確認才會生效。"
-	token := rand.Text()
-	kb := &platform.InlineKeyboard{Rows: [][]platform.InlineButton{{
-		{Text: "確認" + title, Data: "memory:" + token + ":apply:0"},
-		{Text: "取消", Data: "memory:" + token + ":cancel:0"},
-	}}}
-	r.mu.Lock()
-	if r.memoryProposals == nil {
-		r.memoryProposals = make(map[string]memoryProposal)
-	}
-	r.memoryProposals[key] = memoryProposal{token, t.owner.TopicID, time.Now().Add(10 * time.Minute), c}
-	r.mu.Unlock()
-	// Deliver directly. A durable outbox must not retain the preview of
-	// deleted text or replay a confirmation after restart.
-	if err := r.Sink.(memorySink).SendKeyboard(ctx, t.owner, preview, kb); err != nil {
-		r.mu.Lock()
-		if r.memoryProposals[key].token == token {
-			delete(r.memoryProposals, key)
-		}
-		r.mu.Unlock()
-		return "", fmt.Errorf("could not deliver confirmation")
+	actor := t.owner.UserID
+	err = r.sendApproval(ctx, t.owner, approvalAction{
+		preview: preview + "範圍為本私人聊天室的單筆長期記憶。",
+		confirm: "確認" + title,
+		apply: func(ctx context.Context) (string, error) {
+			if ctx.Err() != nil || !r.Config.Memory.Enabled || r.Options.Redaction.ContainsSecret(c.Content) {
+				return "", fmt.Errorf("memory edit unavailable")
+			}
+			now := time.Now().In(memoryLocation(r.Config.Memory.Timezone))
+			if err := r.Store.ApplyMemoryChange(key, c, actor, now, r.Config.Memory.MaxBytes); err != nil {
+				return "", err
+			}
+			return "已" + memoryActionLabel(c.Action) + "長期記憶。", nil
+		},
+	})
+	if err != nil {
+		return "", err
 	}
 	t.proposed = true
 	return "Confirmation sent. Tell the user to use the Telegram buttons. Do not claim the change has been applied.", nil
-}
-
-func (r *Runtime) handleMemoryCallback(ctx context.Context, m platform.Message, parts []string) error {
-	sink, ok := r.Sink.(memorySink)
-	if !ok || m.ChatID <= 0 || !r.allowed(m) || !r.Config.Memory.Enabled {
-		return nil
-	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	key := m.WorkspaceKey()
-	r.mu.Lock()
-	p, ok := r.memoryProposals[key]
-	valid := ok && !r.closed && p.topic == m.TopicID && p.token == parts[1] && parts[3] == "0" && (parts[2] == "apply" || parts[2] == "cancel")
-	if valid {
-		delete(r.memoryProposals, key)
-	}
-	r.mu.Unlock()
-	if !valid {
-		return sink.AnswerCallback(ctx, m.CallbackID, "這項操作已失效。")
-	}
-	answer := "已取消，未變更長期記憶。"
-	if time.Now().After(p.expires) {
-		answer = "確認已逾時，請重新提出要求。"
-	} else if parts[2] == "apply" {
-		now := time.Now().In(memoryLocation(r.Config.Memory.Timezone))
-		if err := r.Store.ApplyMemoryChange(key, p.change, m.UserID, now, r.Config.Memory.MaxBytes); err != nil {
-			answer = "無法確認變更，請用 /memory 檢查後再試。"
-			r.report(err)
-		} else {
-			answer = "已" + memoryActionLabel(p.change.Action) + "長期記憶。"
-		}
-	}
-	r.report(sink.AnswerCallback(ctx, m.CallbackID, answer))
-	return sink.EditModels(ctx, m, answer, nil)
 }

@@ -112,6 +112,8 @@ Key properties:
 
 ### 1.2 Where tools fit
 
+[On-demand tool discovery](tool-discovery.md) can shrink large MCP catalogs while keeping the provider tool list stable between steps. The guide includes a cost comparison.
+
 Tools ride alongside messages, not inside them. Their names, order, and
 parameter descriptions are part of the cache key on providers that
 support prompt caching: renaming a tool, reordering the list, or

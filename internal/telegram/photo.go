@@ -195,3 +195,15 @@ type photoError string
 
 func (e photoError) Error() string { return string(e) }
 func errPhoto(s string) error      { return photoError(s) }
+
+// SkipLocalPhotos keeps the legacy Markdown uploader from sending a
+// duplicate or bypassing a rejected attachment in the same answer.
+func SkipLocalPhotos(answer string) string {
+	return imageMDRe.ReplaceAllStringFunc(answer, func(markup string) string {
+		match := imageMDRe.FindStringSubmatch(markup)
+		if strings.HasPrefix(match[2], "https://") {
+			return markup
+		}
+		return match[1]
+	})
+}

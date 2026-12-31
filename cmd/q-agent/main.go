@@ -290,6 +290,9 @@ func serveWithMaintenance(ctx context.Context, c config.Config, policy *redactio
 	rt := &run.Runtime{Config: c, Learning: learningConfig, Store: store, Workspaces: workspaces, Tools: tools, Sink: bot, Version: version, Options: agent.Options{Model: c.Provider.Model, Thinking: c.Provider.Thinking, MaxSteps: c.Limits.MaxSteps, Redaction: policy, Logger: log.Default()}, Report: func(err error) {
 		log.Printf("[SERVICE] Runtime error reported | error=%q", policy.Text(redaction.Terminal, err.Error()))
 	}}
+	if err := rt.RecoverUploads(); err != nil {
+		return fmt.Errorf("recover attachments: %w", err)
+	}
 	management.StateDir, management.Version, management.Notify = c.StateDir, version, bot.Send
 	if len(management.ServeArgv) == 0 && len(os.Args) > 1 && os.Args[1] == "serve" {
 		management.ServeArgv = append([]string(nil), os.Args[1:]...)

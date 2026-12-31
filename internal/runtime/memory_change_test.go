@@ -156,9 +156,10 @@ func TestMemoryProposalRestrictions(t *testing.T) {
 		t.Fatal("allowed second proposal")
 	}
 	key := dm.WorkspaceKey()
-	proposal := r.memoryProposals[key]
+	proposal := r.approvals[key]
 	proposal.expires = time.Now().Add(-time.Minute)
-	r.memoryProposals[key] = proposal
+	r.approvals[key] = proposal
+	dm.CallbackID = "expired"
 	dm.CallbackData = sink.keyboard.Rows[0][0].Data
 	must(t, r.handleCallback(ctx, dm))
 	m, err := r.Store.LoadMemory(key)

@@ -74,6 +74,11 @@ func (r *Runtime) admitInbound(ctx context.Context, m platform.Message) error {
 		r.mu.Unlock()
 		return r.forgetMemory(m)
 	case "/cancel":
+		p, pending := r.approvals[key]
+		revoked := pending && p.user == m.UserID && p.topic == m.TopicID
+		if revoked {
+			r.dropApprovalLocked(key)
+		}
 		removed := r.cancelQueuedLocked(m)
 		if busy && active.topic == m.TopicID {
 			active.userCancelled = true
@@ -90,6 +95,10 @@ func (r *Runtime) admitInbound(ctx context.Context, m platform.Message) error {
 				return r.reply(m, "Queued task cancelled.")
 			}
 			return r.reply(m, "Queued tasks cancelled.")
+		}
+		if revoked {
+			r.mu.Unlock()
+			return r.reply(m, "Pending approval cancelled.")
 		}
 		r.logf("[RUN] Cancellation skipped; no active task | update=%d", m.UpdateID)
 		r.mu.Unlock()

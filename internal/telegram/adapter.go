@@ -95,7 +95,7 @@ func isNonForumGroup(c Chat) bool {
 // Normalize filters group addressing after Telegram privacy mode is disabled.
 func Normalize(update Update, bot User) (platform.Message, bool) {
 	if q := update.Callback; q != nil {
-		if q.ID == "" || q.From == nil || q.From.IsBot || q.Message == nil || q.Message.From == nil || q.Message.From.ID != bot.ID || (!strings.HasPrefix(q.Data, "models:") && !strings.HasPrefix(q.Data, "providers:") && !strings.HasPrefix(q.Data, "companion:") && !strings.HasPrefix(q.Data, "memory:")) {
+		if q.ID == "" || q.From == nil || q.From.IsBot || q.Message == nil || q.Message.From == nil || q.Message.From.ID != bot.ID || (!strings.HasPrefix(q.Data, "models:") && !strings.HasPrefix(q.Data, "providers:") && !strings.HasPrefix(q.Data, "companion:") && !strings.HasPrefix(q.Data, "approval:")) {
 			return platform.Message{}, false
 		}
 		m := q.Message

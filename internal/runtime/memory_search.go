@@ -54,11 +54,15 @@ func (t *memoryTools) Schemas() []llm.Tool {
 	}, "query")})
 	if t.canPropose() {
 		schemas = append(schemas, memoryChangeSchemas()...)
+		schemas = append(schemas, approvalSchema())
 	}
 	return schemas
 }
 
 func (t *memoryTools) Execute(ctx context.Context, call llm.ToolCall) (string, error) {
+	if call.Name == approvalName {
+		return t.requestApproval(ctx, call)
+	}
 	if call.Name == memorySaveName || call.Name == memoryUpdateName || call.Name == memoryDeleteName {
 		return t.propose(ctx, call)
 	}
