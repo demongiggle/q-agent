@@ -211,8 +211,8 @@ func TestHostShellCleanup(t *testing.T) {
 func TestHostToolSchemas(t *testing.T) {
 	runner := &Runner{Options: localtools.Options{WorkingDir: "/host/chat"}}
 	hostTools, sandboxTools := runner.Schemas(), localtools.Schemas()
-	if len(hostTools) != 9 {
-		t.Fatal("six local tools, process sessions and two web tools required")
+	if len(hostTools) != 11 {
+		t.Fatal("eight local tools, process sessions and two web tools required")
 	}
 	for i := range hostTools {
 		if hostTools[i].Name != sandboxTools[i].Name || strings.Contains(hostTools[i].Description, "sandbox") {
@@ -242,5 +242,97 @@ func TestHostWebFetch(t *testing.T) {
 	out, err := execute(t, runner, context.Background(), "web_fetch", map[string]string{"url": server.URL})
 	if err != nil || !strings.Contains(out, "readable web content") {
 		t.Fatalf("host fetch: %s %v", out, err)
+	}
+}
+
+func TestHostGlobAndApplyPatchPermissionsAndEscape(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "host-secret.txt"), []byte("secret\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "pkg"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "pkg", "a.go"), []byte("package pkg\nconst x = 1\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "pkg", "ro.go"), []byte("package pkg\nconst ro = 1\n"), 0444); err != nil {
+		t.Fatal(err)
+	}
+	roDir := filepath.Join(root, "rodir")
+	if err := os.Mkdir(roDir, 0555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = os.Chmod(roDir, 0755)
+		_ = os.Chmod(filepath.Join(root, "pkg", "ro.go"), 0644)
+	})
+
+	runner := &Runner{Options: localtools.Options{WorkingDir: root}}
+	call := func(name string, args any) (string, error) {
+		raw, err := json.Marshal(args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return runner.Execute(context.Background(), llm.ToolCall{Name: name, Arguments: raw})
+	}
+
+	// glob discovers files inside host workspace, rejects outside paths.
+	out, err := call(localtools.GlobName, map[string]any{"pattern": "**/*.go"})
+	if err != nil || !strings.Contains(out, `"pkg/a.go"`) || !strings.Contains(out, `"pkg/ro.go"`) {
+		t.Fatalf("host glob: %s %v", out, err)
+	}
+	if _, err := call(localtools.GlobName, map[string]any{"path": outside, "pattern": "*.txt"}); err == nil {
+		t.Fatal("host glob escaped workspace")
+	}
+
+	// apply_patch blocks escape to outside host files.
+	if _, err := call(localtools.ApplyPatchName, map[string]any{
+		"files": []map[string]any{
+			{"path": filepath.Join(outside, "host-secret.txt"), "action": "update", "edits": []map[string]string{{"old_text": "secret", "new_text": "changed"}}},
+		},
+	}); err == nil {
+		t.Fatal("host apply_patch escaped workspace")
+	}
+
+	// Host non-root permissions block patching read-only files and creating in read-only dirs without partial writes.
+	if os.Geteuid() != 0 {
+		if _, err := call(localtools.ApplyPatchName, map[string]any{
+			"files": []map[string]any{
+				{"path": "pkg/a.go", "action": "update", "edits": []map[string]string{{"old_text": "const x = 1", "new_text": "const x = 2"}}},
+				{"path": "pkg/ro.go", "action": "update", "edits": []map[string]string{{"old_text": "const ro = 1", "new_text": "const ro = 2"}}},
+			},
+		}); err == nil {
+			t.Fatal("host apply_patch modified read-only file")
+		}
+		if data, _ := os.ReadFile(filepath.Join(root, "pkg", "a.go")); !strings.Contains(string(data), "const x = 1") {
+			t.Fatalf("partial write on read-only file failure: %s", data)
+		}
+		if _, err := call(localtools.ApplyPatchName, map[string]any{
+			"files": []map[string]any{
+				{"path": "pkg/a.go", "action": "update", "edits": []map[string]string{{"old_text": "const x = 1", "new_text": "const x = 2"}}},
+				{"path": "rodir/new.txt", "action": "create", "content": "nope\n"},
+			},
+		}); err == nil {
+			t.Fatal("host apply_patch created file in read-only directory")
+		}
+		if data, _ := os.ReadFile(filepath.Join(root, "pkg", "a.go")); !strings.Contains(string(data), "const x = 1") {
+			t.Fatalf("partial write on read-only dir failure: %s", data)
+		}
+	}
+
+	// Valid multi-file host patch succeeds.
+	out, err = call(localtools.ApplyPatchName, map[string]any{
+		"files": []map[string]any{
+			{"path": "pkg/a.go", "action": "update", "edits": []map[string]string{{"old_text": "const x = 1", "new_text": "const x = 42"}}},
+			{"path": "pkg/b.go", "action": "create", "content": "package pkg\nconst y = 7\n"},
+		},
+	})
+	if err != nil || !strings.Contains(out, `"applied":true`) {
+		t.Fatalf("host apply_patch failed: %s %v", out, err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(root, "pkg", "a.go")); !strings.Contains(string(data), "const x = 42") {
+		t.Fatalf("pkg/a.go not updated: %s", data)
 	}
 }

@@ -406,11 +406,35 @@ are required.
 
 ## 4. Tools the model can call
 
-Local (six): `read`, `list`, `search` (Go regexp, no symlink following,
-skips files > 2 MiB), `write`, `edit` (exactly one unique match), `shell`
-(`/bin/sh -c`, per-command directory and timeout). Output capped at 8 KiB
-with `[output truncated]`; file edits capped at 8 MiB. Plain `apt-get
-install` persists in sandbox mode.
+Local (eight, both modes): `read`, `list`, `search` (Go regexp, no symlink
+following, skips files > 2 MiB), `write`, `edit` (exactly one unique match),
+`shell` (`/bin/sh -c`, per-command directory and timeout), plus on-demand
+`glob` and `apply_patch` loaded through [tool discovery](tool-discovery.md)
+with no new configuration. Output capped at 8 KiB with `[output truncated]`;
+file edits capped at 8 MiB. Plain `apt-get install` persists in sandbox mode.
+
+- `glob`: finds regular files matching `*`, `?`, `[abc]`, and recursive `**`
+  patterns inside the chat workspace (host workspace dir or `/workspace` in
+  sandbox mode), returning workspace-relative paths in deterministic
+  lexicographical order up to `max_results` (default 100, max 500; also
+  bounded to 8 KiB valid JSON with `truncated: true`). Hidden files and
+  directories (dot-prefixed segments such as `.git` or `.env`) are excluded
+  unless `include_hidden: true` or the pattern explicitly includes a
+  dot-prefixed segment (for example `.github/**/*.yml` or `**/.env*`).
+  Symlinks are never followed and are excluded from matches. Paths escaping
+  the workspace (`..`, outside absolute paths, symlink bases) are rejected.
+- `apply_patch`: validates and applies an ordered multi-file batch (`update`,
+  `create`, `delete`, up to 20 unique workspace paths, 50 edits/file, 512 KiB
+  request, 8 MiB/file). Confined strictly to the workspace via `os.Root` and
+  no-symlink checks; binary/non-UTF-8 files and content are rejected. Pure
+  CRLF files preserve CRLF when given LF edits, while mixed or mismatched
+  line endings fail cleanly. Pre-flight validation verifies all paths,
+  permissions, and `old_text` uniqueness before touching disk; temp files are
+  staged and targets re-verified by SHA-256 under a per-workspace commit lock
+  to detect concurrent modifications. On mid-commit conflict or error, prior
+  writes are rolled back and the JSON result explicitly reports per-file
+  status (`applied`, `rolled_back`, `conflict`, `skipped`, or
+  `changed_rollback_failed`) plus the exact `changed_files` remaining on disk.
 
 Host shells with output that hit `shell_timeout` reply with the last 3 lines
 and wait `shell_prompt_timeout` (default 90s) for `extend` (up to
