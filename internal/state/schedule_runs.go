@@ -47,7 +47,7 @@ func (s *Store) ScanDue(now time.Time) error {
 	}
 	for i := range next.Schedules {
 		v := &next.Schedules[i]
-		if v.NextRunAt.IsZero() || v.NextRunAt.After(now) {
+		if v.Paused || v.NextRunAt.IsZero() || v.NextRunAt.After(now) {
 			continue
 		}
 		if queued >= maxQueuedRuns {
@@ -142,7 +142,7 @@ func (s *Store) ClaimRun(id string) (bool, error) {
 			}
 			// Stop is deterministic: a run whose parent schedule was deleted
 			// must not be claimed. Cancel it so retries and restarts end.
-			if !scheduleExistsLocked(next.Schedules, next.Runs[i].ScheduleID) {
+			if next.Runs[i].NoRetry || !scheduleExistsLocked(next.Schedules, next.Runs[i].ScheduleID) {
 				next.Runs[i].Status = "cancelled"
 				next.Runs[i].RetryAt = time.Time{}
 				if err := s.saveSchedules(next); err != nil {
@@ -190,7 +190,7 @@ func (s *Store) FinishRunWithPhotos(id, status string, parts []string, photos []
 			if (status == "failed" || status == "interrupted") && next.Runs[i].Kind == "agent" && next.Runs[i].Attempts < MaxScheduleRetries {
 				// Deleted schedules never retry: mark cancelled instead of
 				// re-queueing with backoff.
-				if !scheduleExistsLocked(next.Schedules, next.Runs[i].ScheduleID) {
+				if next.Runs[i].NoRetry || !scheduleExistsLocked(next.Schedules, next.Runs[i].ScheduleID) {
 					next.Runs[i].Status = "cancelled"
 					next.Runs[i].RetryAt = time.Time{}
 					next.Runs[i].Parts = nil
@@ -236,7 +236,7 @@ func (s *Store) RecoverRuns() error {
 		r := &next.Runs[i]
 		if r.Status == "running" {
 			changed = true
-			if !scheduleExistsLocked(next.Schedules, r.ScheduleID) {
+			if r.NoRetry || !scheduleExistsLocked(next.Schedules, r.ScheduleID) {
 				r.Status = "cancelled"
 				r.RetryAt = time.Time{}
 				r.Parts = nil

@@ -33,6 +33,7 @@ const recentDeleteWindow = 24 * time.Hour
 const tombstoneRetention = 7 * 24 * time.Hour
 
 type Schedule struct {
+	Paused    bool             `json:"paused,omitempty"`
 	ID        string           `json:"id"`
 	Route     platform.Message `json:"route"`
 	Kind      string           `json:"kind"` // reminder or agent
@@ -45,6 +46,7 @@ type Schedule struct {
 }
 
 type ScheduledRun struct {
+	NoRetry     bool              `json:"no_retry,omitempty"`
 	ID          string            `json:"id"`
 	ScheduleID  string            `json:"schedule_id"`
 	Route       platform.Message  `json:"route"`
@@ -209,6 +211,7 @@ func (s *Store) createScheduleLocked(v Schedule, now time.Time, confirmed bool) 
 	v.ID = hex.EncodeToString(random)
 	v.Text = s.policy.Text(redaction.Persistence, v.Text)
 	v.At = v.At.UTC()
+	v.Paused = false
 	v.NextRunAt = v.At
 	v.Missed = 0
 	v.Route.Text = ""

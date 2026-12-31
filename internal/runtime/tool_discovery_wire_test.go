@@ -67,12 +67,10 @@ func testDiscoveryWire(t *testing.T, provider string, extra int, enabled, view b
 	uploads := &uploadTools{memoryTools: memory, root: t.TempDir()}
 	all := &learningTools{base: uploads, runtime: r, owner: m}
 	toolbox := &discoveryTools{learningTools: all}
-	// The default should keep the built-ins native and defer the larger
-	// catalog. Only override it for the two opposite comparison cases.
-	if enabled && extra == 0 {
-		r.Config.Limits.ToolDiscovery = "always"
-	}
-	if !enabled && extra > 0 {
+	// The full private chat now crosses the auto threshold even without MCP.
+	// Override only for the native comparison. Small catalogs are covered
+	// by TestDiscoveryRuntimeModes.
+	if !enabled {
 		r.Config.Limits.ToolDiscovery = "never"
 	}
 	calls := []llm.ToolCall{discoveryCall(scheduleListName, "{}")}

@@ -21,6 +21,9 @@ import (
 // these so adapted remote names never collide with them.
 const (
 	scheduleCreateName = "schedule_create"
+	scheduleUpdateName = "schedule_update"
+	schedulePauseName  = "schedule_pause"
+	scheduleResumeName = "schedule_resume"
 	scheduleListName   = "schedule_list"
 	scheduleDeleteName = "schedule_delete"
 )
@@ -38,7 +41,7 @@ func (t *scheduleTools) SystemPrompt() string {
 			system = s
 		}
 	}
-	return system + fmt.Sprintf("\nCurrent time: %s. Use schedule_create/list/delete for persistent reminders and scheduled agent tasks, never background sleeps or OS cron. Schedule times must be explicit RFC3339 timestamps with UTC offset; use an IANA timezone for local daily/weekly/monthly/yearly recurrence. If the user's timezone cannot be inferred, ask. Choose reminder for a literal notification (no model call when due), agent for future work. Only claim a schedule was created after the tool succeeds. Only claim a schedule was stopped/deleted after schedule_delete succeeds and schedule_list confirms the deleted IDs no longer appear (check live_total). Schedule tools are host-managed in both execution modes and scoped to this user, chat, and topic. schedule_list only shows live schedules in this topic; when it is empty, check other_topic_count/other_topics before claiming nothing exists — if schedules live in another topic, name that topic instead of claiming success. When the user asks to stop/cancel, list first, then delete every matching ID (near-duplicates count separately): pass ids or text to delete all matches in one call; ids and text may be combined. Recently deleted texts in the live-ledger block are a best-effort guard and must not be recreated unless the current message explicitly asks for them (pass confirm_recreate:true to recreate). Deleting a schedule cancels pending occurrences and further retries; an already running attempt finishes once but is not retried; use /cancel for that. Deleting a recurring agent task also removes exactly-matching long-term notes so past discussion cannot resurrect it. Monthly keeps the same day-of-month (clamped to the last day in short months); yearly keeps the same month/day (Feb 29 becomes Feb 28 outside leap years). Scheduler scans every minute; normal scan lateness is up to 60 seconds plus queue delay. Missed occurrences have a five-minute grace window; failed agent tasks are retried up to 3 times with increasing delays (5m, 15m, 45m) while their schedule still exists.", time.Now().Format(time.RFC3339))
+	return system + fmt.Sprintf("\nCurrent time: %s. Use schedule_update for edits, schedule_pause for temporary stops and schedule_resume to restart future occurrences. Use schedule_create/list/delete for persistent reminders and scheduled agent tasks, never background sleeps or OS cron. Schedule times must be explicit RFC3339 timestamps with UTC offset; use an IANA timezone for local daily/weekly/monthly/yearly recurrence. If the user's timezone cannot be inferred, ask. Choose reminder for a literal notification (no model call when due), agent for future work. Only claim a schedule was created after the tool succeeds. Only claim a schedule was stopped/deleted after schedule_delete succeeds and schedule_list confirms the deleted IDs no longer appear (check live_total). Schedule tools are host-managed in both execution modes and scoped to this user, chat, and topic. schedule_list only shows live schedules in this topic; when it is empty, check other_topic_count/other_topics before claiming nothing exists — if schedules live in another topic, name that topic instead of claiming success. When the user asks to permanently stop/cancel, list first, then delete every matching ID (near-duplicates count separately): pass ids or text to delete all matches in one call; ids and text may be combined. Recently deleted texts in the live-ledger block are a best-effort guard and must not be recreated unless the current message explicitly asks for them (pass confirm_recreate:true to recreate). Deleting a schedule cancels pending occurrences and further retries; an already running attempt finishes once but is not retried; use /cancel for that. Deleting a recurring agent task also removes exactly-matching long-term notes so past discussion cannot resurrect it. Monthly keeps the same day-of-month (clamped to the last day in short months); yearly keeps the same month/day (Feb 29 becomes Feb 28 outside leap years). Scheduler scans every minute; normal scan lateness is up to 60 seconds plus queue delay. Missed occurrences have a five-minute grace window; failed agent tasks are retried up to 3 times with increasing delays (5m, 15m, 45m) while their schedule still exists.", time.Now().Format(time.RFC3339))
 }
 func object(properties map[string]any, required ...string) map[string]any {
 	if required == nil {
@@ -60,6 +63,11 @@ func (t *scheduleTools) Schemas() []llm.Tool {
 			"confirm_recreate": map[string]any{"type": "boolean", "description": "Set true only when the current message explicitly asks to recreate a recently deleted schedule."},
 		}, "kind", "text", "at", "repeat", "timezone")},
 		llm.Tool{Name: "schedule_list", Description: "List this user's live schedules in the current topic (done one-shots excluded), 10 per page, plus 5 recent runs. Text is a short preview. Use next_offset to fetch another page. Scoped to this topic+user; total/live_total are live counts; other_topic_count/other_topics hint at schedules in sibling topics.", Parameters: object(map[string]any{"offset": map[string]any{"type": "integer", "minimum": 0, "description": "Schedule page offset (default 0)."}})},
+		llm.Tool{Name: schedulePauseName, Description: "Pause by ID. Cancel pending runs and retries. Running attempts may finish.", Parameters: object(map[string]any{"id": text("Schedule ID")}, "id")},
+		llm.Tool{Name: scheduleResumeName, Description: "Resume future occurrences by ID without catch-up. Update expired one-shot time first.", Parameters: object(map[string]any{"id": text("Schedule ID")}, "id")},
+		llm.Tool{Name: scheduleUpdateName, Description: "Edit a schedule by ID. Supply only changed fields. Preserve pause state, cancel pending runs and retries.", Parameters: object(map[string]any{
+			"id": text("Schedule ID"), "text": text("New complete reminder or task"), "at": text("Future RFC3339 time with offset"), "timezone": text("IANA timezone. Keeps local clock if at omitted."), "repeat": map[string]any{"type": "string", "enum": []string{"once", "daily", "weekly", "monthly", "yearly"}},
+		}, "id")},
 		llm.Tool{Name: "schedule_delete", Description: "Delete owned live schedules in this topic and cancel their pending runs and further retries. Pass id for one schedule, ids for several, text to delete every live schedule whose text matches (exact+fuzzy, for near-duplicates); ids and text may be combined. Returns deleted IDs plus pending/memory cleanup proof and not_found IDs. Already running attempts finish once but are not retried.", Parameters: object(map[string]any{
 			"id":   text("Single schedule ID returned by schedule_create/list."),
 			"ids":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Several schedule IDs to delete atomically."},
@@ -82,7 +90,9 @@ func decodeArguments(raw json.RawMessage, target any) error {
 	return nil
 }
 func (t *scheduleTools) Execute(ctx context.Context, call llm.ToolCall) (string, error) {
-	if call.Name != "schedule_create" && call.Name != "schedule_list" && call.Name != "schedule_delete" {
+	switch call.Name {
+	case scheduleCreateName, scheduleListName, scheduleDeleteName, schedulePauseName, scheduleResumeName, scheduleUpdateName:
+	default:
 		return t.base.Execute(ctx, call)
 	}
 	if err := ctx.Err(); err != nil {
@@ -122,6 +132,31 @@ func (t *scheduleTools) Execute(ctx context.Context, call llm.ToolCall) (string,
 		}
 		v.Text = schedulePreview(v.Text)
 		result = v
+	case schedulePauseName, scheduleResumeName:
+		var args struct {
+			ID string `json:"id"`
+		}
+		if err := decodeArguments(call.Arguments, &args); err != nil {
+			return "", err
+		}
+		v, err := t.runtime.Store.SetSchedulePaused(t.owner, args.ID, call.Name == schedulePauseName, time.Now())
+		if err != nil {
+			return "", err
+		}
+		result = scheduleSummary(v)
+	case scheduleUpdateName:
+		var args struct {
+			ID string `json:"id"`
+			state.SchedulePatch
+		}
+		if err := decodeArguments(call.Arguments, &args); err != nil {
+			return "", err
+		}
+		v, err := t.runtime.Store.UpdateSchedule(t.owner, args.ID, args.SchedulePatch, time.Now())
+		if err != nil {
+			return "", err
+		}
+		result = scheduleSummary(v)
 	case "schedule_list":
 		var args struct {
 			Offset int `json:"offset"`
@@ -145,9 +180,9 @@ func (t *scheduleTools) Execute(ctx context.Context, call llm.ToolCall) (string,
 		if end > len(live) {
 			end = len(live)
 		}
-		page := append([]state.Schedule{}, live[start:end]...)
+		page := make([]scheduleView, end-start)
 		for i := range page {
-			page[i].Text = schedulePreview(page[i].Text)
+			page[i] = scheduleSummary(live[start+i])
 		}
 		if len(runs) > 5 {
 			runs = runs[len(runs)-5:]
@@ -234,6 +269,20 @@ func (t *scheduleTools) Execute(ctx context.Context, call llm.ToolCall) (string,
 	}
 	out, err := json.Marshal(result)
 	return string(out), err
+}
+
+type scheduleView struct {
+	state.Schedule
+	Status string     `json:"status"`
+	Next   *time.Time `json:"next_run_at"`
+}
+
+func scheduleSummary(v state.Schedule) scheduleView {
+	v.Text = schedulePreview(v.Text)
+	if v.Paused {
+		return scheduleView{Schedule: v, Status: "paused"}
+	}
+	return scheduleView{Schedule: v, Status: "active", Next: &v.NextRunAt}
 }
 
 func schedulePreview(text string) string {

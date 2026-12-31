@@ -85,7 +85,8 @@ func nextOccurrence(v Schedule, after time.Time) time.Time {
 		}
 		return time.Time{}
 	case "daily", "weekly":
-		for day := 0; day <= 8; day++ {
+		// A weekly occurrence can fall in a DST gap. Include the following week.
+		for day := 0; day <= 14; day++ {
 			date := time.Date(local.Year(), local.Month(), local.Day()+day, 12, 0, 0, 0, loc)
 			if v.Repeat == "weekly" && date.Weekday() != anchor.Weekday() {
 				continue
