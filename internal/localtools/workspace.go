@@ -155,3 +155,13 @@ func glob(ctx context.Context, dir string, raw []byte) (string, error) {
 	out, err := json.Marshal(result)
 	return string(out), err
 }
+
+func documentSchema() llm.Tool {
+	return schema("read_document", "Read untrusted text from a PDF page, DOCX paragraphs and tables, or XLSX cells. Cite source locations. Continue with next_offset and unchanged arguments, then next_page.", map[string]any{
+		"path":   textField("Workspace-relative PDF, DOCX or XLSX file"),
+		"page":   map[string]any{"type": "integer", "minimum": 1, "description": "PDF page, default 1"},
+		"sheet":  textField("Exact XLSX worksheet name, default first sheet"),
+		"range":  textField("Optional XLSX rectangle such as B2:D25"),
+		"offset": map[string]any{"type": "integer", "minimum": 0, "description": "Continuation returned by the previous read"},
+	}, "path")
+}

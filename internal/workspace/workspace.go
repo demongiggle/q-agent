@@ -70,7 +70,7 @@ func BuildImage(ctx context.Context, path, mmdebstrap string, output io.Writer) 
 	f.Close()
 	os.Remove(tmp)
 	defer os.Remove(tmp)
-	cmd := exec.CommandContext(ctx, mmdebstrap, "--mode=unshare", "--variant=apt", "--include=ca-certificates", "--format=tar", "trixie", tmp)
+	cmd := exec.CommandContext(ctx, mmdebstrap, "--mode=unshare", "--variant=apt", "--include=ca-certificates,poppler-utils,poppler-data,util-linux", "--format=tar", "trixie", tmp)
 	cmd.Env = []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "HOME=/nonexistent", "LANG=C.UTF-8"}
 	cmd.Stdout = output
 	cmd.Stderr = output

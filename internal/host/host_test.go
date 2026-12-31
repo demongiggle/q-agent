@@ -211,8 +211,8 @@ func TestHostShellCleanup(t *testing.T) {
 func TestHostToolSchemas(t *testing.T) {
 	runner := &Runner{Options: localtools.Options{WorkingDir: "/host/chat"}}
 	hostTools, sandboxTools := runner.Schemas(), localtools.Schemas()
-	if len(hostTools) != 11 || len(sandboxTools) != len(hostTools) {
-		t.Fatal("eight local tools, process sessions and two web tools required")
+	if len(hostTools) != 12 || len(sandboxTools) != len(hostTools) {
+		t.Fatal("nine local tools, process sessions and two web tools required")
 	}
 	for i := range hostTools {
 		if hostTools[i].Name != sandboxTools[i].Name || strings.Contains(hostTools[i].Description, "sandbox") {

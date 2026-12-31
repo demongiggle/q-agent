@@ -420,6 +420,8 @@ are required.
 
 ## 4. Tools the model can call
 
+Use [`read_document`](document-reading.md) to read a PDF page, DOCX paragraphs and tables, or an XLSX sheet and cell range.
+
 Local tools include `read`, `list`, `search` (Go regexp, no symlink following,
 skips files > 2 MiB), `write`, `edit` (exactly one unique match), `shell`
 (`/bin/sh -c`, per-command directory and timeout). Output capped at 8 KiB

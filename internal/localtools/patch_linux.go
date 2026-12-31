@@ -33,7 +33,7 @@ type patchFile struct {
 
 // Open each component relative to its pinned parent. Never follow a
 // symlink, including one substituted while another target is validated.
-func openTarget(root *os.File, name string) (*os.File, error) {
+func openTarget(root *os.File, name string, mode int) (*os.File, error) {
 	fd := int(root.Fd())
 	parts := strings.Split(name, "/")
 	for i, part := range parts {
@@ -60,7 +60,7 @@ func openTarget(root *os.File, name string) (*os.File, error) {
 	if st.Mode&unix.S_IFMT != unix.S_IFREG || st.Nlink != 1 {
 		return nil, errors.New("not a single-link regular file")
 	}
-	return os.OpenFile("/proc/self/fd/"+strconv.Itoa(fd), os.O_RDWR, 0)
+	return os.OpenFile("/proc/self/fd/"+strconv.Itoa(fd), mode, 0)
 }
 
 func patchable(info os.FileInfo) bool {
@@ -68,7 +68,7 @@ func patchable(info os.FileInfo) bool {
 }
 
 func (p *patchFile) prepare(root *os.File, e patchEdit) error {
-	f, err := openTarget(root, p.Path)
+	f, err := openTarget(root, p.Path, os.O_RDWR)
 	if err != nil {
 		return errors.New("cannot open workspace target without links")
 	}
@@ -99,7 +99,7 @@ func (p *patchFile) prepare(root *os.File, e patchEdit) error {
 // Check both the path's identity and the bytes, including changes by
 // external writers that ignore the advisory lock.
 func (p *patchFile) matches(root *os.File, want []byte) bool {
-	current, err := openTarget(root, p.Path)
+	current, err := openTarget(root, p.Path, os.O_RDWR)
 	if err != nil {
 		return false
 	}
