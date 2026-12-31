@@ -168,3 +168,20 @@ func TestPEMOverflowDelimitersAndMultipleBlocks(t *testing.T) {
 		t.Fatal("escaped diagnostic leaked")
 	}
 }
+
+func TestHTTPAPIJSONAlwaysMasks(t *testing.T) {
+	off := false
+	p, err := New(Config{Remote: &off}, []string{"private-value"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := []byte(`{"echo":"private-\u0076alue","password":"other","name":"report"}`)
+	got := string(p.RedactJSON(raw))
+	if strings.Contains(got, "private") || strings.Contains(got, "other") || !strings.Contains(got, "report") || p.Enabled(Remote) {
+		t.Fatal("forced masking or policy isolation failed")
+	}
+	safe, removed := FilterEnvironment([]string{"Q_AGENT_HTTP_REPORTS_TOKEN=private-value", "LANG=C"})
+	if len(safe) != 1 || safe[0] != "LANG=C" || len(removed) != 1 {
+		t.Fatal("credential passed to shell")
+	}
+}

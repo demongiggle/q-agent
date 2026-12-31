@@ -66,6 +66,7 @@ Full rules in [operations](docs/operations.md#3-talking-to-the-bot).
 
 - Telegram: private chats, groups (mention or reply), topics with separate histories.
 - Models: Ollama, OpenAI, OpenCode Go, ChatGPT subscription; per-chat `/provider`, `/model`, `/think`, `/max_steps`.
+- [Configured HTTP APIs](docs/http-api.md) support scoped reads and Telegram-confirmed writes.
 - [Read PDF, DOCX and XLSX files](docs/document-reading.md) with page, paragraph, table and cell references.
 - [Telegram interactions](docs/operations.md#telegram-interactions) let the agent report progress, ask for details, offer choices and react to a message during work.
 - Find files with [`glob` and edit multiple files with `apply_patch`](docs/operations.md#workspace-patterns-and-multi-file-edits). The toolbox also includes `read`, `list`, `search`, `write`, `edit` and `shell`.

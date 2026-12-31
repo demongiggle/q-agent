@@ -16,17 +16,18 @@ import (
 const DefaultPath = "~/.config/q-agent/config.toml"
 
 type Config struct {
-	StateDir  string              `toml:"state_dir"`
-	Provider  Provider            `toml:"provider"`
-	Providers map[string]Provider `toml:"providers"`
-	Telegram  Telegram            `toml:"telegram"`
-	Sandbox   Sandbox             `toml:"sandbox"`
-	Limits    Limits              `toml:"limits"`
-	Memory    Memory              `toml:"memory"`
-	Proactive Proactive           `toml:"proactive"`
-	Learning  Learning            `toml:"learning"`
-	ChatGPT   ChatGPT             `toml:"chatgpt"`
-	MCP       MCP                 `toml:"mcp"`
+	HTTPAPI   map[string]HTTPEndpoint `toml:"http_api"`
+	StateDir  string                  `toml:"state_dir"`
+	Provider  Provider                `toml:"provider"`
+	Providers map[string]Provider     `toml:"providers"`
+	Telegram  Telegram                `toml:"telegram"`
+	Sandbox   Sandbox                 `toml:"sandbox"`
+	Limits    Limits                  `toml:"limits"`
+	Memory    Memory                  `toml:"memory"`
+	Proactive Proactive               `toml:"proactive"`
+	Learning  Learning                `toml:"learning"`
+	ChatGPT   ChatGPT                 `toml:"chatgpt"`
+	MCP       MCP                     `toml:"mcp"`
 }
 
 // ChatGPT holds the console-only ChatGPT OAuth settings. OAuthPath points at
@@ -208,6 +209,9 @@ func Load(path string) (Config, error) {
 		return c, err
 	}
 	if err := normalizeLearning(&c, data); err != nil {
+		return c, err
+	}
+	if err := validateHTTPAPI(c); err != nil {
 		return c, err
 	}
 	if err := normalizeMCP(&c); err != nil {

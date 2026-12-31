@@ -57,7 +57,6 @@ func (r *Runtime) resumeQuestionsLocked() {
 }
 
 func (r *Runtime) ask(ctx context.Context, sink questionSink, m platform.Message, prompt string, choices []string, ttl time.Duration) (string, error) {
-	key := m.WorkspaceKey()
 	q := &question{token: rand.Text(), user: m.UserID, topic: m.TopicID, choices: choices, answer: make(chan string, 1), resume: make(chan struct{})}
 	var kb *platform.InlineKeyboard
 	if len(choices) > 0 {
@@ -67,6 +66,28 @@ func (r *Runtime) ask(ctx context.Context, sink questionSink, m platform.Message
 			kb.Rows = append(kb.Rows, []platform.InlineButton{{Text: label, Data: data}})
 		}
 	}
+	answer, err := r.waitForInput(ctx, m, q, ttl, func() (int64, error) {
+		sendCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		id, err := sink.SendQuestion(sendCtx, m, questionPrefix+prompt, kb)
+		cancel()
+		if err != nil || id <= 0 {
+			return 0, errors.New("question delivery uncertain; do not resend")
+		}
+
+		return id, nil
+	})
+	if err != nil {
+		return "", err
+	}
+	if answer == "" {
+		return `{"status":"expired"}`, nil
+	}
+	return taskJSON(map[string]string{"status": "answered", "answer": answer})
+}
+
+// Share execution slots while waiting for a reply or a one-shot approval.
+func (r *Runtime) waitForInput(ctx context.Context, m platform.Message, q *question, ttl time.Duration, send func() (int64, error)) (string, error) {
+	key := m.WorkspaceKey()
 	r.mu.Lock()
 	active, ok := r.active[key]
 	if !ok || r.closed || active.updateID != m.UpdateID || active.topic != m.TopicID || active.user != m.UserID || active.ctx.Err() != nil || len(r.questions) >= maxQuestions || r.questions[key] != nil {
@@ -86,11 +107,9 @@ func (r *Runtime) ask(ctx context.Context, sink questionSink, m platform.Message
 	if active.interactive != nil {
 		active.interactive()
 	}
-	sendCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	id, err := sink.SendQuestion(sendCtx, m, questionPrefix+prompt, kb)
-	cancel()
-	if err != nil || id <= 0 {
-		return "", errors.New("question delivery uncertain; do not resend")
+	id, err := send()
+	if err != nil {
+		return "", err
 	}
 	r.mu.Lock()
 	q.message = id
@@ -120,10 +139,7 @@ func (r *Runtime) ask(ctx context.Context, sink questionSink, m platform.Message
 		return "", ctx.Err()
 	case <-q.resume:
 	}
-	if answer == "" {
-		return `{"status":"expired"}`, nil
-	}
-	return taskJSON(map[string]string{"status": "answered", "answer": answer})
+	return answer, nil
 }
 
 func (r *Runtime) claimAnswer(m platform.Message, id int64, token string, index int, text string) bool {

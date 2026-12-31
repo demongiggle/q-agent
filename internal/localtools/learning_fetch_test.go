@@ -129,7 +129,7 @@ func TestLearningFetchPolicy(t *testing.T) {
 		})
 	}
 
-	for _, raw := range []string{"10.0.0.1", "100.100.100.200", "127.0.0.1", "169.254.169.254", "192.168.1.1", "198.18.0.1", "::1"} {
+	for _, raw := range []string{"10.0.0.1", "100.100.100.200", "168.63.129.16", "127.0.0.1", "169.254.169.254", "192.168.1.1", "198.18.0.1", "::1"} {
 		if publicLearningIP(netip.MustParseAddr(raw)) {
 			t.Errorf("accepted non-public address %q", raw)
 		}

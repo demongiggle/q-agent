@@ -65,6 +65,9 @@ func taskRead(call llm.ToolCall) bool {
 	switch call.Name {
 	case "list", "read", "read_document", "search", "glob", "web_search", "web_fetch", viewImageName, memorySearchName, scheduleListName:
 		return true
+	case httpToolName:
+		var a apiArgs
+		return decodeArguments(call.Arguments, &a) == nil && apiRead(a.Method)
 	case "process":
 		var args struct{ Action string }
 		if json.Unmarshal(call.Arguments, &args) == nil {
