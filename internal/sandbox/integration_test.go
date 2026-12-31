@@ -101,6 +101,22 @@ func TestIntegrationIsolationAndPackages(t *testing.T) {
 	if got, err := run(rootA, "read", map[string]string{"path": "/workspace/written"}); err != nil || got != "ok" {
 		t.Fatalf("read: %s %v", got, err)
 	}
+	if got, err := run(rootA, localtools.GlobName, map[string]any{"pattern": "**/*"}); err != nil || !strings.Contains(got, `"written"`) {
+		t.Fatalf("glob: %s %v", got, err)
+	}
+	if _, err := run(rootA, localtools.ApplyPatchName, map[string]any{"files": []map[string]any{{"path": "/etc/q-agent-persistence", "action": "update", "edits": []map[string]string{{"old_text": "system", "new_text": "escape"}}}}}); err == nil {
+		t.Fatal("sandbox apply_patch escaped /workspace")
+	}
+	if got, err := run(rootA, localtools.ApplyPatchName, map[string]any{"files": []map[string]any{
+		{"path": "written", "action": "update", "edits": []map[string]string{{"old_text": "ok", "new_text": "patched"}}},
+		{"path": "added.txt", "action": "create", "content": "sandbox-new\n"},
+	}}); err != nil || !strings.Contains(got, `"applied":true`) {
+		t.Fatalf("sandbox apply_patch: %s %v", got, err)
+	}
+	if got, err := run(rootA, "read", map[string]string{"path": "/workspace/written"}); err != nil || got != "patched" {
+		t.Fatalf("patched read: %s %v", got, err)
+	}
+	shell(rootB, "test ! -e /workspace/added.txt")
 	out = shell(rootA, "yes '😀\\\"' | head -c 20000")
 	if len(out) > localtools.OutputLimit || !strings.Contains(out, localtools.Truncation) {
 		t.Fatalf("output bound: %d", len(out))
