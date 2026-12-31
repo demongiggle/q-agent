@@ -77,7 +77,7 @@ type Runtime struct {
 	modelMenus        map[string]modelMenu
 	providerMenus     map[string]providerMenu
 	companionMenus    map[string]companionMenu
-	memoryProposals   map[string]memoryProposal
+	approvals         map[string]pendingApproval
 	scheduleCancel    context.CancelFunc
 	scheduleDone      chan struct{}
 	scheduleWake      chan struct{}
@@ -224,7 +224,7 @@ func (r *Runtime) run(ctx context.Context, m platform.Message, runID string) boo
 					// releases them on completion, cancellation, timeout,
 					// setup failure, or shutdown. Inactive MCP returns
 					// baseTools unchanged (no setup, no sessions).
-					mcpTools := mcpclient.Wrap(baseTools, r.Config, r.Options.Redaction, mcpStdioDial(baseTools, r.Options.Redaction), scheduleCreateName, scheduleListName, scheduleDeleteName, learningRecallName, memorySearchName, memorySaveName, memoryUpdateName, memoryDeleteName, toolSearchName, toolInvokeName)
+					mcpTools := mcpclient.Wrap(baseTools, r.Config, r.Options.Redaction, mcpStdioDial(baseTools, r.Options.Redaction), scheduleCreateName, scheduleListName, scheduleDeleteName, learningRecallName, memorySearchName, memorySaveName, memoryUpdateName, memoryDeleteName, approvalName, toolSearchName, toolInvokeName)
 					schedules := &scheduleTools{base: mcpTools, runtime: r, owner: m}
 					memory := &memoryTools{scheduleTools: schedules, interactive: runID == ""}
 					base := &learningTools{base: memory, runtime: r, owner: m}
@@ -251,6 +251,9 @@ func (r *Runtime) run(ctx context.Context, m platform.Message, runID string) boo
 					// A cancelled run must not leave a shell prompt parked.
 					defer func() {
 						r.mu.Lock()
+						if p, ok := r.approvals[m.WorkspaceKey()]; ok && p.task == m.UpdateID && ctx.Err() != nil {
+							r.dropApprovalLocked(m.WorkspaceKey())
+						}
 						if dec, ok := r.shellPrompts[m.WorkspaceKey()]; ok && dec.owner.UpdateID == m.UpdateID {
 							delete(r.shellPrompts, m.WorkspaceKey())
 							select {
@@ -379,6 +382,9 @@ func (r *Runtime) run(ctx context.Context, m platform.Message, runID string) boo
 func (r *Runtime) Close() {
 	r.mu.Lock()
 	r.closed = true
+	for key := range r.approvals {
+		r.dropApprovalLocked(key)
+	}
 	r.queued = nil
 	if r.scheduleCancel != nil {
 		r.scheduleCancel()

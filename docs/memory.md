@@ -335,6 +335,24 @@ or a restart. A change to the saved notes invalidates the preview.
 | `memory_update` | `id`, `content` | Replaces one note and refreshes its date and keys. Keeps its kind, pin, importance and expiry. |
 | `memory_delete` | `id` | Removes one note. |
 
+The agent can also use the deferred `request_approval` tool in an
+authorized private Telegram chat. For example, ask it to remember that
+you prefer tea. The following request opens the same preview as
+`memory_save`.
+
+```json
+{"action":"memory_save","arguments":{"content":"Prefers tea","kind":"preference"}}
+```
+
+Only the three actions above are supported. Use one proposal path per
+turn. Check the action, note and chat scope before tapping Confirm.
+Cancel with the other button or send `/cancel` in the same topic.
+Typing a confirmation or clicking an unrelated button grants no access.
+The runtime binds the button to the sender, chat, topic, originating
+update and validated operation. It consumes the request before executing
+it, including on failure. Check `/memory` before retrying. The model
+receives no reusable credential. No new configuration is required.
+
 Updates and deletes require an ID returned by `memory_search` in the
 same task. New content must fit on one line within 2000 UTF-8 bytes.
 Duplicate content, unsafe text and changes that would evict other notes
