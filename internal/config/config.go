@@ -60,6 +60,7 @@ type Sandbox struct {
 	MMdebstrap string `toml:"mmdebstrap"`
 }
 type Limits struct {
+	ToolDiscovery          bool   `toml:"tool_discovery"`
 	MaxSteps               int    `toml:"max_steps"`
 	MaxConcurrent          int    `toml:"max_concurrent"`
 	TaskTimeout            string `toml:"task_timeout"`

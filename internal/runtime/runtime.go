@@ -224,10 +224,14 @@ func (r *Runtime) run(ctx context.Context, m platform.Message, runID string) boo
 					// releases them on completion, cancellation, timeout,
 					// setup failure, or shutdown. Inactive MCP returns
 					// baseTools unchanged (no setup, no sessions).
-					mcpTools := mcpclient.Wrap(baseTools, r.Config, r.Options.Redaction, mcpStdioDial(baseTools, r.Options.Redaction), scheduleCreateName, scheduleListName, scheduleDeleteName, learningRecallName, memorySearchName, memorySaveName, memoryUpdateName, memoryDeleteName)
+					mcpTools := mcpclient.Wrap(baseTools, r.Config, r.Options.Redaction, mcpStdioDial(baseTools, r.Options.Redaction), scheduleCreateName, scheduleListName, scheduleDeleteName, learningRecallName, memorySearchName, memorySaveName, memoryUpdateName, memoryDeleteName, toolSearchName, toolInvokeName)
 					schedules := &scheduleTools{base: mcpTools, runtime: r, owner: m}
 					memory := &memoryTools{scheduleTools: schedules, interactive: runID == ""}
-					tools := &learningTools{base: memory, runtime: r, owner: m}
+					base := &learningTools{base: memory, runtime: r, owner: m}
+					var tools agent.Tools = base
+					if r.Config.Limits.ToolDiscovery {
+						tools = &discoveryTools{learningTools: base}
+					}
 					if setter, ok := interface{}(tools).(interface{ SetProcessHooks(process.Hooks) }); ok {
 						interimSequence := 0
 						setter.SetProcessHooks(process.Hooks{

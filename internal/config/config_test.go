@@ -197,3 +197,15 @@ func TestChatGPTTransport(t *testing.T) {
 		}
 	}
 }
+
+func TestToolDiscoveryOptIn(t *testing.T) {
+	if Defaults().Limits.ToolDiscovery {
+		t.Fatal("existing configurations must stay unchanged")
+	}
+	path := filepath.Join(t.TempDir(), "config.toml")
+	writeConfig(t, path, "[limits]\ntool_discovery = true\n")
+	c, err := Load(path)
+	if err != nil || !c.Limits.ToolDiscovery {
+		t.Fatalf("discovery = %v, err = %v", c.Limits.ToolDiscovery, err)
+	}
+}
