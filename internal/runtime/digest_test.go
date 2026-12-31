@@ -89,7 +89,7 @@ func TestDigestSweepSkipsBusyChats(t *testing.T) {
 func TestMemoryEngagedInChat(t *testing.T) {
 	r, _, p := digestFixture(t)
 	key := platform.WorkspaceKey("telegram", -10)
-	_, err := r.Store.AppendMemory(key, "2026-10-17", "user prefers concise answers", 8192)
+	_, err := r.Store.RememberPinned(key, "2026-10-17", "user prefers concise answers", 8192)
 	must(t, err)
 	must(t, r.Handle(context.Background(), input(1, -10, 0, 1, "go")))
 	r.Wait()

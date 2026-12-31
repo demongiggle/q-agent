@@ -456,7 +456,7 @@ func TestMemoryContextCompleteFormatWithinUTF8Budget(t *testing.T) {
 	must(t, err)
 	for limit := 1; limit < 240; limit++ {
 		r.Config.Memory.MaxContextBytes = limit
-		history := r.memoryHistory(route, state.Conversation{})
+		history := r.memoryHistoryAt(route, state.Conversation{}, "界🙂 recent", limit, time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC))
 		if len(history) > 0 && (len(history[0].Content) > limit || !utf8.ValidString(history[0].Content) || strings.Contains(history[0].Content, "x")) {
 			t.Fatalf("remote expansion violated budget %d: %+v", limit, history)
 		}
@@ -573,7 +573,7 @@ func TestMemoryContextRedactedFormattingMustFit(t *testing.T) {
 	minimum := len(policy.Text(redaction.Remote, memoryHeading+"- [2026-10-19] 🙂"))
 	for limit := 1; limit < minimum+40; limit++ {
 		r.Config.Memory.MaxContextBytes = limit
-		history := r.memoryHistory(route, state.Conversation{})
+		history := r.memoryHistoryAt(route, state.Conversation{}, "界🙂 recent", limit, time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC))
 		if limit < minimum && len(history) != 0 {
 			t.Fatalf("incomplete minimum format at %d: %+v", limit, history)
 		}
