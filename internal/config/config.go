@@ -15,7 +15,20 @@ import (
 // DefaultPath is the configuration file used when --config is omitted.
 const DefaultPath = "~/.config/q-agent/config.toml"
 
+// Speech is an opt-in grant for one Telegram requester and thread.
+type Speech struct {
+	Provider string `toml:"provider"`
+	ChatID   int64  `toml:"chat_id"`
+	UserID   int64  `toml:"user_id"`
+	TopicID  int64  `toml:"topic_id"`
+}
+
+func (s Speech) Valid() bool {
+	return s.Provider == "openai" && s.UserID > 0 && s.ChatID != 0 && (s.ChatID < 0 || s.ChatID == s.UserID) && s.TopicID >= 0
+}
+
 type Config struct {
+	Speech    Speech                  `toml:"speech"`
 	HTTPAPI   map[string]HTTPEndpoint `toml:"http_api"`
 	StateDir  string                  `toml:"state_dir"`
 	Provider  Provider                `toml:"provider"`
@@ -210,6 +223,9 @@ func Load(path string) (Config, error) {
 	}
 	if err := normalizeLearning(&c, data); err != nil {
 		return c, err
+	}
+	if c.Speech != (Speech{}) && !c.Speech.Valid() {
+		return c, fmt.Errorf("invalid speech provider or Telegram scope")
 	}
 	if err := validateHTTPAPI(c); err != nil {
 		return c, err
