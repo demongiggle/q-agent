@@ -171,6 +171,11 @@ type Config struct {
 	// and replay formats remain in qcode's provider adapters.
 	ModelMeta         *ProviderModelMeta
 	ImageCapabilities *ImageCapabilities
+	// OpenCodeGoCatalog is shared across provider instances created by one
+	// service configuration so model metadata learned by one instance's
+	// Models() call (routes, modalities, thinking, context) is visible to
+	// per-task instances. Only the opencode-go provider reads it.
+	OpenCodeGoCatalog *OpenCodeGoCatalogStore
 }
 
 type HTTPDoer interface {

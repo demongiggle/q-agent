@@ -17,15 +17,19 @@ var contextCatalog []byte
 
 func (p *openAIProvider) ContextWindow(_ context.Context, model string) (int, error) {
 	// A custom endpoint may impose different limits even for familiar model IDs.
-	if (p.name == "openai" && p.baseURL != "https://api.openai.com/v1") ||
-		(p.name == "opencode-go" && p.baseURL != openCodeGoBaseURL) {
+	if p.baseURL != openAIBaseURL {
 		return 0, nil
 	}
+	return embeddedContextWindow("openai", model)
+}
+
+// embeddedContextWindow reads the bundled exact-ID context table.
+func embeddedContextWindow(provider, model string) (int, error) {
 	var catalog map[string]map[string]int
 	if err := json.Unmarshal(contextCatalog, &catalog); err != nil {
 		return 0, err
 	}
-	return catalog[p.name][model], nil
+	return catalog[provider][model], nil
 }
 
 func (p *ollamaProvider) ContextWindow(ctx context.Context, model string) (int, error) {

@@ -85,7 +85,11 @@ the selected model. Sending it to Telegram requires a separate action.
   the cached Codex catalog. For Ollama, OpenAI-compatible endpoints
   and OpenCode Go, run `/models` to refresh advertised capabilities for
   custom models. These are kept in memory for the current service and
-  endpoint. Ordinary tasks make no extra discovery requests.
+  endpoint. Ordinary tasks make no extra discovery requests. OpenCode
+  Go has a dedicated provider (not an OpenAI-compatible alias): its
+  `/models` catalog supplies input modalities (including `image/*`
+  tokens), the recommended wire route, reasoning options, and context
+  limits, all shared across that service's tasks until restart.
 * Without metadata, selected model names are recognized, including
   GPT-4o, GPT-4.1, GPT-5, Ollama LLaVA and Qwen3-VL, and OpenCode Go
   Kimi K2.5, Qwen3.5 Plus and GPT-5.6 Luna. Unknown aliases that do

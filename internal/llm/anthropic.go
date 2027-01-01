@@ -2,7 +2,6 @@ package llm
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -27,7 +26,7 @@ type anthropicTool struct {
 
 // completeAnthropicMessages adapts qcode's normalized conversation to the
 // Anthropic Messages protocol used by the Qwen and MiniMax OpenCode Go routes.
-func (p *openAIProvider) completeAnthropicMessages(ctx context.Context, input Request, onText StreamCallback) (Response, error) {
+func completeAnthropicMessages(ctx context.Context, w wireEndpoint, input Request, onText StreamCallback) (Response, error) {
 	system, messages := anthropicMessages(input.Messages)
 	body := map[string]any{
 		"model":      input.Model,
@@ -49,22 +48,14 @@ func (p *openAIProvider) completeAnthropicMessages(ctx context.Context, input Re
 	if err != nil {
 		return Response{}, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.baseURL+"/messages", bytes.NewReader(payload))
+	req, err := w.newRequest(ctx, http.MethodPost, "/messages", payload)
 	if err != nil {
 		return Response{}, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("anthropic-version", anthropicVersion)
-	if p.userAgent != "" {
-		req.Header.Set("User-Agent", p.userAgent)
-	}
-	if p.sessionID != "" {
-		req.Header.Set("x-opencode-session", p.sessionID)
-	}
-	if p.apiKey != "" {
-		req.Header.Set("x-api-key", p.apiKey)
-	}
-	resp, err := p.client.Do(req)
+	w.applyAPIKeyHeaders(req)
+	resp, err := w.client.Do(req)
 	if err != nil {
 		return Response{}, err
 	}

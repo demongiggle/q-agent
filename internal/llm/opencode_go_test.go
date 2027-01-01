@@ -195,7 +195,7 @@ func TestOpenCodeGoRestoresSessionIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, b := first.(*openAIProvider), second.(*openAIProvider)
+	a, b := first.(*openCodeGoProvider), second.(*openCodeGoProvider)
 	if err := b.RestoreSessionIdentity(a.SessionIdentity()); err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +212,7 @@ func TestOpenCodeGoAllowsBaseURLOverride(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := provider.(*openAIProvider).baseURL
+	got := provider.(*openCodeGoProvider).baseURL
 	if got != "http://go.test/custom" {
 		t.Fatalf("base URL = %q", got)
 	}
@@ -334,5 +334,122 @@ func TestOpenCodeGoResponsesThinkingCatalog(t *testing.T) {
 		if strings.Join(capability.Levels, ",") != strings.Join(test.levels, ",") {
 			t.Errorf("%s levels = %v, want %v", test.model, capability.Levels, test.levels)
 		}
+	}
+}
+
+func TestOpenCodeGoModelsPopulatesSharedCatalog(t *testing.T) {
+	// Shape mirrors the live GET /models payload: MIME-typed modality
+	// tokens, recommended_api routing, context limits, reasoning efforts.
+	const payload = `{"data":[
+		{"id":"muse-ember-1.1","type":"chat","recommended_api":"responses",
+		 "modalities":{"input":["text","image/jpeg","image/png","application/pdf"],"output":["text"]},
+		 "limit":{"context":1048576,"output":270000},
+		 "capabilities":{"reasoning":{"supported":true,"effort":["minimal","low","medium","high","xhigh","max"]},"tools":{"supported":true}}},
+		{"id":"future-chat-1","type":"chat","recommended_api":"chat-completions",
+		 "modalities":{"input":["text","image/png"],"output":["text"]},
+		 "limit":{"context":555000},
+		 "capabilities":{"reasoning":{"supported":true,"effort":["low","high"]}}},
+		{"id":"plain-text-1","type":"chat","recommended_api":"chat-completions",
+		 "modalities":{"input":["text"],"output":["text"]},"limit":{"context":128000},
+		 "capabilities":{"reasoning":{"supported":false}}},
+		{"id":"text-embedding-3-small","type":"embedding","recommended_api":"embeddings",
+		 "modalities":{"input":["text"],"output":[]}}
+	]}`
+	var paths []string
+	var responsesReasoning struct {
+		Effort string `json:"effort"`
+	}
+	client := doerFunc(func(request *http.Request) (*http.Response, error) {
+		paths = append(paths, request.URL.Path)
+		body := "data: [DONE]\n\n"
+		switch {
+		case strings.HasSuffix(request.URL.Path, "/models"):
+			body = payload
+		case strings.HasSuffix(request.URL.Path, "/responses"):
+			var decoded struct {
+				Reasoning struct {
+					Effort string `json:"effort"`
+				} `json:"reasoning"`
+			}
+			if err := json.NewDecoder(request.Body).Decode(&decoded); err != nil {
+				t.Fatal(err)
+			}
+			responsesReasoning = decoded.Reasoning
+			body = "data: {\"type\":\"response.output_text.delta\",\"delta\":\"ok\"}\n\n"
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Status:     "200 OK",
+			Header:     make(http.Header),
+			Body:       io.NopCloser(strings.NewReader(body)),
+		}, nil
+	})
+	sharedVision := &ImageCapabilities{}
+	sharedCatalog := NewOpenCodeGoCatalogStore()
+	config := Config{BaseURL: "http://go.test/v1", APIKey: "k", HTTP: client, ImageCapabilities: sharedVision, OpenCodeGoCatalog: sharedCatalog}
+
+	picker, err := newOpenCodeGo(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids, err := picker.(ModelLister).Models(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(ids, ",") != "muse-ember-1.1,future-chat-1,plain-text-1,text-embedding-3-small" {
+		t.Fatalf("ids = %v", ids)
+	}
+
+	// A separate per-task instance sharing the stores sees the metadata.
+	task, err := newOpenCodeGo(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !SupportsImageInput(task, "muse-ember-1.1") || !SupportsImageInput(task, "future-chat-1") {
+		t.Errorf("vision models not recognized after Models() refresh")
+	}
+	if SupportsImageInput(task, "plain-text-1") {
+		t.Errorf("text-only model reported vision support")
+	}
+	window, err := task.(ContextWindowProvider).ContextWindow(context.Background(), "muse-ember-1.1")
+	if err != nil || window != 1048576 {
+		t.Errorf("context window = %d, %v; want 1048576", window, err)
+	}
+	capability := task.(ThinkingProvider).ThinkingCapability("muse-ember-1.1")
+	if !capability.Supported || capability.RequestFormat != ThinkingRequestResponsesReasoning || capability.ReplayFormat != ThinkingReplayReasoningDetails {
+		t.Errorf("muse-ember capability = %#v", capability)
+	}
+	if strings.Join(capability.Levels, ",") != "minimal,low,medium,high,xhigh,max" {
+		t.Errorf("muse-ember levels = %v", capability.Levels)
+	}
+	chatCapability := task.(ThinkingProvider).ThinkingCapability("future-chat-1")
+	if !chatCapability.Supported || chatCapability.RequestFormat != ThinkingRequestReasoningEffort {
+		t.Errorf("future-chat capability = %#v", chatCapability)
+	}
+	if err := task.(ModelValidator).ValidateModel("text-embedding-3-small"); err == nil {
+		t.Errorf("embedding model unexpectedly valid")
+	}
+	if err := task.(ModelValidator).ValidateModel("muse-ember-1.1"); err != nil {
+		t.Errorf("muse-ember validation error = %v", err)
+	}
+	if err := task.(ModelValidator).ValidateModel("never-listed"); err != nil {
+		t.Errorf("unknown model validation error = %v", err)
+	}
+
+	// Routing comes from the catalog: muse-ember-1.1 uses Responses even
+	// though it has no entry in some older hard-coded expectations, and a
+	// derived thinking level is encoded as Responses reasoning effort.
+	paths = nil
+	if _, err := task.Complete(context.Background(), Request{Model: "muse-ember-1.1", Thinking: "high", Messages: []Message{{Role: "user", Content: "hi"}}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(paths) != 1 || paths[0] != "/v1/responses" {
+		t.Fatalf("paths = %v, want [/v1/responses]", paths)
+	}
+	if responsesReasoning.Effort != "high" {
+		t.Errorf("responses reasoning effort = %q, want high", responsesReasoning.Effort)
+	}
+	if _, err := task.Complete(context.Background(), Request{Model: "text-embedding-3-small"}, nil); err == nil {
+		t.Errorf("embedding model completion unexpectedly succeeded")
 	}
 }

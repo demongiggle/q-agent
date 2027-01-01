@@ -122,87 +122,26 @@ var openCodeGoThinkingCatalog = map[string]ThinkingCapability{
 }
 
 func (p *openAIProvider) ThinkingCapability(model string) ThinkingCapability {
-	if p.name == "openai" {
-		if p.baseURL != openAIBaseURL || p.modelMeta == nil || p.modelMeta.Provider != "openai" {
-			return ThinkingCapability{RequestFormat: ThinkingRequestNone, ReplayFormat: ThinkingReplayNone}
-		}
-		options := p.modelMeta.Models[model]
-		if len(options.Effort) == 0 {
-			return ThinkingCapability{RequestFormat: ThinkingRequestNone, ReplayFormat: ThinkingReplayNone}
-		}
-		levels := append([]string(nil), options.Effort...)
-		capability := ThinkingCapability{
-			Supported:     true,
-			Adjustable:    len(levels) > 1,
-			AlwaysOn:      len(levels) == 1,
-			Levels:        levels,
-			RequestFormat: ThinkingRequestReasoningEffort,
-			ReplayFormat:  ThinkingReplayNone,
-		}
-		if capability.AlwaysOn {
-			capability.Default = levels[0]
-		}
-		return capability
-	}
-	if p.name != "opencode-go" || p.baseURL != openCodeGoBaseURL {
+	if p.baseURL != openAIBaseURL || p.modelMeta == nil || p.modelMeta.Provider != "openai" {
 		return ThinkingCapability{RequestFormat: ThinkingRequestNone, ReplayFormat: ThinkingReplayNone}
 	}
-	capability, ok := openCodeGoThinkingCatalog[model]
-	if !ok {
+	options := p.modelMeta.Models[model]
+	if len(options.Effort) == 0 {
 		return ThinkingCapability{RequestFormat: ThinkingRequestNone, ReplayFormat: ThinkingReplayNone}
 	}
-	if p.modelMeta != nil && p.modelMeta.Provider == "opencode-go" {
-		capability = syncedOpenCodeGoCapability(capability, p.modelMeta.Models[model])
+	levels := append([]string(nil), options.Effort...)
+	capability := ThinkingCapability{
+		Supported:     true,
+		Adjustable:    len(levels) > 1,
+		AlwaysOn:      len(levels) == 1,
+		Levels:        levels,
+		RequestFormat: ThinkingRequestReasoningEffort,
+		ReplayFormat:  ThinkingReplayNone,
 	}
-	capability.Levels = append([]string(nil), capability.Levels...)
+	if capability.AlwaysOn {
+		capability.Default = levels[0]
+	}
 	return capability
-}
-
-func syncedOpenCodeGoCapability(adapter ThinkingCapability, options ProviderModelOptions) ThinkingCapability {
-	choices := []string(nil)
-	if adapter.RequestFormat == ThinkingRequestObject {
-		if options.Toggle {
-			choices = []string{"off", "on"}
-		}
-	} else {
-		choices = append([]string(nil), options.Effort...)
-	}
-	if len(choices) == 0 {
-		adapter.Levels = nil
-		adapter.Default = ""
-		adapter.Adjustable = false
-		if adapter.AlwaysOn {
-			// The model remains a fixed reasoning model, but no selector value is
-			// inferred when Models.dev lists no caller-controlled option.
-			adapter.Supported = true
-		} else {
-			adapter.Supported = false
-			adapter.AlwaysOn = false
-		}
-		return adapter
-	}
-	adapter.Levels = choices
-	adapter.Supported = true
-	adapter.AlwaysOn = len(choices) == 1
-	adapter.Adjustable = len(choices) > 1
-	if containsChoice(choices, adapter.Default) {
-		return adapter
-	}
-	if adapter.AlwaysOn {
-		adapter.Default = choices[0]
-	} else {
-		adapter.Default = ""
-	}
-	return adapter
-}
-
-func containsChoice(choices []string, choice string) bool {
-	for _, candidate := range choices {
-		if candidate == choice {
-			return true
-		}
-	}
-	return false
 }
 
 func validThinkingLevel(capability ThinkingCapability, level string) bool {

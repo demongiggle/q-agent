@@ -41,7 +41,21 @@ func advertisedImageInput(raw json.RawMessage) (bool, bool) {
 	if json.Unmarshal(raw, &modes) != nil || modes == nil {
 		return false, false
 	}
-	return slices.Contains(modes, "image"), true
+	return containsImageMode(modes), true
+}
+
+// containsImageMode accepts both bare modality tokens ("image", as used by
+// Models.dev and OpenRouter-style catalogs) and MIME-typed tokens
+// ("image/jpeg", as used by the OpenCode Go /models endpoint). Matching is
+// case-insensitive.
+func containsImageMode(modes []string) bool {
+	for _, mode := range modes {
+		mode = strings.ToLower(strings.TrimSpace(mode))
+		if mode == "image" || strings.HasPrefix(mode, "image/") {
+			return true
+		}
+	}
+	return false
 }
 
 // Prefer explicit model metadata. Fall back conservatively for adapters
@@ -55,6 +69,10 @@ func SupportsImageInput(p Provider, model string) bool {
 			return yes
 		}
 	case *openAIProvider:
+		if yes, ok := x.vision.lookup(x.Name(), x.baseURL, model); ok {
+			return yes
+		}
+	case *openCodeGoProvider:
 		if yes, ok := x.vision.lookup(x.Name(), x.baseURL, model); ok {
 			return yes
 		}
@@ -79,7 +97,7 @@ func SupportsImageInput(p Provider, model string) bool {
 	case "chatgpt", "openai":
 		return openAIVision.MatchString(model)
 	case "opencode-go":
-		return slices.Contains([]string{"deepseek-v4-flash-vision-exp", "kimi-k2.5", "qwen3.5-plus", "qwen3.6-plus", "mimo-v2-omni", "gpt-5.6-luna"}, model)
+		return slices.Contains([]string{"deepseek-v4-flash-vision-exp", "kimi-k2.5", "qwen3.5-plus", "qwen3.6-plus", "mimo-v2-omni", "gpt-5.6-luna", "muse-ember-1.1", "muse-spark-1.2-contributor", "muse-spark-1.3-contributor"}, model)
 	case "ollama":
 		name, tag, _ := strings.Cut(strings.ToLower(model), ":")
 		if name == "gemma3" {

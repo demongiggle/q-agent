@@ -2,7 +2,6 @@ package llm
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -21,7 +20,7 @@ type responsesPartialCall struct{ id, name, arguments string }
 // Completions adapter: the two APIs have different continuation semantics.
 // Thinking levels are sent as the Responses reasoning object when the model
 // advertises them.
-func (p *openAIProvider) completeResponses(ctx context.Context, input Request, onText StreamCallback) (Response, error) {
+func completeResponses(ctx context.Context, w wireEndpoint, capability ThinkingCapability, input Request, onText StreamCallback) (Response, error) {
 	// Reasoning Responses models reject temperature (Luna returns 400).
 	// Omit it and keep the provider default, as the Anthropic adapter does.
 	body := map[string]any{
@@ -29,7 +28,7 @@ func (p *openAIProvider) completeResponses(ctx context.Context, input Request, o
 		"input":  responsesInput(input.Messages),
 		"stream": true,
 	}
-	for field, value := range thinkingFields(p.ThinkingCapability(input.Model), input.Thinking) {
+	for field, value := range thinkingFields(capability, input.Thinking) {
 		body[field] = value
 	}
 	if len(input.Tools) > 0 {
@@ -43,21 +42,13 @@ func (p *openAIProvider) completeResponses(ctx context.Context, input Request, o
 	if err != nil {
 		return Response{}, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.baseURL+"/responses", bytes.NewReader(payload))
+	req, err := w.newRequest(ctx, http.MethodPost, "/responses", payload)
 	if err != nil {
 		return Response{}, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if p.userAgent != "" {
-		req.Header.Set("User-Agent", p.userAgent)
-	}
-	if p.sessionID != "" {
-		req.Header.Set("x-opencode-session", p.sessionID)
-	}
-	if p.apiKey != "" {
-		req.Header.Set("Authorization", "Bearer "+p.apiKey)
-	}
-	resp, err := p.client.Do(req)
+	w.applyBearerHeaders(req)
+	resp, err := w.client.Do(req)
 	if err != nil {
 		return Response{}, err
 	}

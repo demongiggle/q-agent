@@ -2,10 +2,8 @@ package llm
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,29 +14,20 @@ import (
 
 const openAIBaseURL = "https://api.openai.com/v1"
 
+// openAIProvider implements the OpenAI API proper (Chat Completions wire,
+// official-endpoint model metadata). OpenCode Go is a separate provider
+// type (see opencode_go.go); it shares only the wire encoders in wire.go,
+// responses.go, and anthropic.go.
 type openAIProvider struct {
 	vision    *ImageCapabilities
 	baseURL   string
 	apiKey    string
 	client    HTTPDoer
-	name      string
-	userAgent string
-	sessionID string
 	modelMeta *ProviderModelMeta
 }
 
-// SessionIdentity preserves the non-secret routing identity used by OpenCode Go.
-func (p *openAIProvider) SessionIdentity() string { return p.sessionID }
-func (p *openAIProvider) RestoreSessionIdentity(id string) error {
-	if id == "" {
-		return nil
-	}
-	data, err := hex.DecodeString(strings.ReplaceAll(id, "-", ""))
-	if p.name != "opencode-go" || err != nil || len(data) != 16 || len(id) != 36 || id[8] != '-' || id[13] != '-' || id[18] != '-' || id[23] != '-' {
-		return fmt.Errorf("invalid provider session identity")
-	}
-	p.sessionID = id
-	return nil
+func (p *openAIProvider) wire() wireEndpoint {
+	return wireEndpoint{baseURL: p.baseURL, apiKey: p.apiKey, client: p.client}
 }
 
 func init() {
@@ -46,12 +35,17 @@ func init() {
 }
 
 func newOpenAI(config Config) (Provider, error) {
-	provider, err := newOpenAICompatible(config, openAIBaseURL, "openai", "", "")
-	if err != nil {
-		return nil, err
+	baseURL := strings.TrimRight(config.BaseURL, "/")
+	if baseURL == "" {
+		baseURL = openAIBaseURL
 	}
-	provider.(*openAIProvider).modelMeta = config.ModelMeta
-	return provider, nil
+	return &openAIProvider{
+		vision:    config.ImageCapabilities,
+		baseURL:   baseURL,
+		apiKey:    config.APIKey,
+		client:    httpClient(config),
+		modelMeta: config.ModelMeta,
+	}, nil
 }
 
 // IsOfficialOpenAIEndpoint reports whether baseURL selects OpenAI's default
@@ -61,26 +55,12 @@ func IsOfficialOpenAIEndpoint(baseURL string) bool {
 	return baseURL == "" || baseURL == openAIBaseURL
 }
 
-func newOpenAICompatible(config Config, defaultBaseURL, name, userAgent, sessionID string) (Provider, error) {
-	baseURL := strings.TrimRight(config.BaseURL, "/")
-	if baseURL == "" {
-		baseURL = defaultBaseURL
-	}
-	return &openAIProvider{vision: config.ImageCapabilities, baseURL: baseURL, apiKey: config.APIKey, client: httpClient(config), name: name, userAgent: userAgent, sessionID: sessionID}, nil
-}
-
-func (p *openAIProvider) Name() string { return p.name }
+func (p *openAIProvider) Name() string { return "openai" }
 
 func (p *openAIProvider) Models(ctx context.Context) ([]string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.baseURL+"/models", nil)
 	if err != nil {
 		return nil, err
-	}
-	if p.userAgent != "" {
-		req.Header.Set("User-Agent", p.userAgent)
-	}
-	if p.sessionID != "" {
-		req.Header.Set("x-opencode-session", p.sessionID)
 	}
 	if p.apiKey != "" {
 		req.Header.Set("Authorization", "Bearer "+p.apiKey)
@@ -91,8 +71,7 @@ func (p *openAIProvider) Models(ctx context.Context) ([]string, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-		return nil, fmt.Errorf("provider returned %s: %s", resp.Status, strings.TrimSpace(string(data)))
+		return nil, readProviderError(resp)
 	}
 	var payload struct {
 		Data []struct {
@@ -163,79 +142,10 @@ type openAIMessage struct {
 }
 
 func (p *openAIProvider) Complete(ctx context.Context, input Request, onText StreamCallback) (Response, error) {
-	if p.name == "opencode-go" && openCodeGoModelRoutes[input.Model] == openCodeGoResponsesRoute {
-		return p.completeResponses(ctx, input, onText)
-	}
-	if p.name == "opencode-go" && openCodeGoModelRoutes[input.Model] == openCodeGoMessagesRoute {
-		return p.completeAnthropicMessages(ctx, input, onText)
-	}
 	capability := p.ThinkingCapability(input.Model)
-	messages := make([]openAIMessage, 0, len(input.Messages))
-	for _, message := range input.Messages {
-		converted := openAIMessage{Role: message.Role, Content: openAIContent(message), Name: message.Name, ToolCallID: message.ToolCallID}
-		if message.Role == "assistant" {
-			switch capability.ReplayFormat {
-			case ThinkingReplayReasoningContent:
-				// DeepSeek-compatible models require this field on every
-				// replayed assistant turn while thinking is active, including an
-				// empty value for messages that did not emit visible reasoning.
-				reasoning := message.Thinking
-				converted.ReasoningContent = &reasoning
-			case ThinkingReplayReasoningDetails:
-				converted.ReasoningDetails = message.ReasoningDetails
-			}
-		}
-		for i, call := range message.ToolCalls {
-			item := openAIToolCall{Index: i, ID: call.ID, Type: "function"}
-			item.Function.Name = call.Name
-			item.Function.Arguments = string(call.Arguments)
-			converted.ToolCalls = append(converted.ToolCalls, item)
-		}
-		messages = append(messages, converted)
-	}
-	tools := make([]openAITool, 0, len(input.Tools))
-	for _, tool := range input.Tools {
-		tool.Parameters = tool.normalizedParameters()
-		tools = append(tools, openAITool{Type: "function", Function: tool})
-	}
-	body := map[string]any{"stream_options": map[string]any{"include_usage": true}, "model": input.Model, "messages": messages, "stream": true}
-	if p.name != "openai" || !capability.Supported {
-		body["temperature"] = input.Temperature
-	}
-	if len(tools) > 0 {
-		body["tools"] = tools
-	}
-	for field, value := range thinkingFields(capability, input.Thinking) {
-		body[field] = value
-	}
-	payload, err := json.Marshal(body)
-	if err != nil {
-		return Response{}, err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.baseURL+"/chat/completions", bytes.NewReader(payload))
-	if err != nil {
-		return Response{}, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if p.userAgent != "" {
-		req.Header.Set("User-Agent", p.userAgent)
-	}
-	if p.sessionID != "" {
-		req.Header.Set("x-opencode-session", p.sessionID)
-	}
-	if p.apiKey != "" {
-		req.Header.Set("Authorization", "Bearer "+p.apiKey)
-	}
-	resp, err := p.client.Do(req)
-	if err != nil {
-		return Response{}, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-		return Response{}, fmt.Errorf("provider returned %s: %s", resp.Status, strings.TrimSpace(string(data)))
-	}
-	return parseOpenAIStream(resp.Body, onText)
+	// Official OpenAI reasoning models reject temperature when thinking is
+	// supported; other models keep the provider default from Request.
+	return completeChatCompletions(ctx, p.wire(), capability, !capability.Supported, input, onText)
 }
 
 func openAIContent(message Message) any {

@@ -20,6 +20,7 @@ func TestImageInputCapability(t *testing.T) {
 		want            bool
 	}{
 		{"gpt-4o", `["text"]`, false}, {"custom", `["text","image"]`, true}, {"gpt-4o", `{}`, false},
+		{"custom", `["text","image/jpeg","image/png"]`, true}, {"custom", `["IMAGE/WebP"]`, true},
 		{"gpt-4o", "", true}, {"gpt-5.3-codex-spark", "", false}, {"o3-mini", "", false}, {"unknown", "", false},
 	} {
 		if got := SupportsImageInput(visionCatalog{modalities: test.metadata}, test.model); got != test.want {
