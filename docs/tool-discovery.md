@@ -28,7 +28,7 @@ tasks that regularly use deferred tools may cost more with discovery on.
 
 The provider receives the usual file, shell, process and web tools, plus
 `memory_search`, [`update_plan`](tasks.md) and [`send_file`](file-delivery.md) where eligible. Other authorized tools, including MCP, [configured HTTP APIs](http-api.md), [document reading](document-reading.md), [glob and apply_patch](operations.md#workspace-patterns-and-multi-file-edits),
-[Telegram interactions](operations.md#telegram-interactions), media uploads, [speech tools](speech.md), [transcript lookup](memory.md#searchable-transcripts), schedules, approval requests, memory changes, [learning topics](learning.md#manage-learning-topics-in-chat) and learning recall, are available on demand.
+[Telegram interactions](operations.md#telegram-interactions), media uploads, [image generation](image-generation.md), [speech tools](speech.md), [transcript lookup](memory.md#searchable-transcripts), schedules, approval requests, memory changes, [learning topics](learning.md#manage-learning-topics-in-chat) and learning recall, are available on demand.
 MCP connection and catalog setup still happen at task startup.
 
 For a schedule query the model can call `tool_search` with
@@ -54,16 +54,16 @@ Tool-free background flows stay tool-free.
 
 The test uses the real provider adapters against local scripted servers.
 It lists schedules with a fully enabled private-chat toolbox, first with
-49 built-ins including speech and one configured HTTP API for a text-only model and then with 40 extra synthetic MCP-style schemas. With this catalog, auto enables discovery in both cases. Both
+50 built-ins including image generation, speech and one configured HTTP API for a text-only model and then with 40 extra synthetic MCP-style schemas. With this catalog, auto enables discovery in both cases. Both
 modes receive the same final result. Each discovery run searches once,
 then invokes the tool. The native run calls it directly.
 
 | Provider | Extra tools | Schema tokens per request, native → discovery | Total request tokens, native → discovery |
 | --- | ---: | ---: | ---: |
-| SIWC WebSocket | 0 | 5490 → 1618 | 14435 → 10459 |
-| SIWC WebSocket | 40 | 7730 → 1618 | 18915 → 10459 |
-| OpenAI Chat Completions | 0 | 5587 → 1645 | 14657 → 10896 |
-| OpenAI Chat Completions | 40 | 7907 → 1645 | 19297 → 10896 |
+| SIWC WebSocket | 0 | 5641 → 1618 | 14803 → 10558 |
+| SIWC WebSocket | 40 | 7881 → 1618 | 19283 → 10558 |
+| OpenAI Chat Completions | 0 | 5740 → 1645 | 15029 → 10995 |
+| OpenAI Chat Completions | 40 | 8060 → 1645 | 19669 → 10995 |
 
 The request count rose from two to three. The SIWC test verified
 `previous_response_id` and one new input item on every continuation

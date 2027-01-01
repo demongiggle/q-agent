@@ -57,6 +57,8 @@ func testDiscoveryWire(t *testing.T, provider string, extra int, enabled, view b
 	t.Helper()
 	r, _, _ := fixture(t)
 	r.Sink = &interactionSink{}
+	t.Setenv(imageKeyEnv, "mock-image-key")
+	r.Config.ImageGeneration = config.ImageGeneration{Provider: "openai", Model: "gpt-image-1-mini", ChatID: 1, UserID: 1}
 	t.Setenv(speechKeyEnv, "mock-speech-key")
 	r.Config.Speech = config.Speech{Provider: "openai", ChatID: 1, UserID: 1}
 	r.Config.HTTPAPI = map[string]config.HTTPEndpoint{"reports": {URL: "https://example.com/reports", ChatID: 1, UserID: 1, Methods: []string{"GET", "POST"}, QueryKeys: []string{"day"}, BearerEnv: "Q_AGENT_HTTP_REPORTS_TOKEN"}}
