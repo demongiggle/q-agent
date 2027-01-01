@@ -96,6 +96,7 @@ type Runtime struct {
 	proactiveCancel   context.CancelFunc
 	proactiveDone     chan struct{}
 	proactiveMu       sync.Mutex
+	now               func() time.Time // Shared clock for current time and schedule tools.
 }
 
 func (r *Runtime) report(err error) {
@@ -227,15 +228,7 @@ func (r *Runtime) run(ctx context.Context, m platform.Message, runID string) boo
 					// releases them on completion, cancellation, timeout,
 					// setup failure, or shutdown. Inactive MCP returns
 					// baseTools unchanged (no setup, no sessions).
-					reserved := []string{imageGenerateName, transcribeName, synthesizeName, httpToolName, scheduleCreateName, scheduleListName, scheduleDeleteName, schedulePauseName, scheduleResumeName, scheduleUpdateName, learningRecallName, memorySearchName, memorySaveName, memoryUpdateName, memoryDeleteName, approvalName, viewImageName, toolSearchName, toolInvokeName}
-					reserved = append(reserved, learningManagementNames...)
-					reserved = append(reserved, interactionNames...)
-					reserved = append(reserved, taskNames...)
-					reserved = append(reserved, conversationNames...)
-					for _, spec := range uploadSpecs {
-						reserved = append(reserved, spec.name)
-					}
-					mcpTools := mcpclient.Wrap(baseTools, r.Config, r.Options.Redaction, mcpStdioDial(baseTools, r.Options.Redaction), reserved...)
+					mcpTools := mcpclient.Wrap(baseTools, r.Config, r.Options.Redaction, mcpStdioDial(baseTools, r.Options.Redaction), reservedRuntimeTools()...)
 					schedules := &scheduleTools{base: mcpTools, runtime: r, owner: m}
 					memory := &memoryTools{scheduleTools: schedules, interactive: runID == ""}
 					uploads := &uploadTools{memoryTools: memory, root: root}
@@ -445,3 +438,15 @@ func (r *Runtime) Close() {
 	r.wg.Wait()
 }
 func (r *Runtime) Wait() { r.wg.Wait() }
+
+func reservedRuntimeTools() []string {
+	reserved := []string{currentTimeName, imageGenerateName, transcribeName, synthesizeName, httpToolName, scheduleCreateName, scheduleListName, scheduleDeleteName, schedulePauseName, scheduleResumeName, scheduleUpdateName, learningRecallName, memorySearchName, memorySaveName, memoryUpdateName, memoryDeleteName, approvalName, viewImageName, toolSearchName, toolInvokeName}
+	reserved = append(reserved, learningManagementNames...)
+	reserved = append(reserved, interactionNames...)
+	reserved = append(reserved, taskNames...)
+	reserved = append(reserved, conversationNames...)
+	for _, spec := range uploadSpecs {
+		reserved = append(reserved, spec.name)
+	}
+	return reserved
+}
