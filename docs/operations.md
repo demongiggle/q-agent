@@ -439,7 +439,7 @@ deadline, TLS verified). In sandbox mode they run inside the worker with
 the rootfs DNS/CA certs. Results are untrusted reference data — cite source
 URLs. `search` is local files; `web_search` is the web.
 
-Both modes support `schedule_create`, `schedule_list`, `schedule_update`,
+Both modes support [current time queries](#current-time-and-time-zones), `schedule_create`, `schedule_list`, `schedule_update`,
 `schedule_pause`, `schedule_resume` and `schedule_delete` (see §3).
 The host routes scheduled work to the original chat and topic.
 
@@ -668,3 +668,25 @@ Sandbox integration uses a real static worker and isolated rootfs trees.
 It sends no live Telegram messages and makes no paid model calls.
 See [VALIDATION.md](../VALIDATION.md) for measured results.
 Systemd-specific probes are in the [systemd guide](systemd.md#validation).
+
+## Current time and time zones
+
+Ask “台北和紐約現在各是星期幾、幾點？” to compare local dates and times.
+The read-only `get_current_time` tool works in host and sandbox mode.
+With [tool discovery](tool-discovery.md) enabled, look it up by name or
+search for `timezone`. Each call reads the current instant in one zone.
+
+Pass `{"timezone":"America/New_York"}` or another IANA name.
+The result includes the time zone, local date, weekday, RFC3339 time,
+UTC offset (formatted and in seconds), abbreviation and daylight saving
+flag. Raw offsets and `Local` are rejected.
+
+With `{}`, the tool uses the first valid IANA setting among
+`memory.timezone`, `proactive.timezone` and `learning.timezone`, in that order.
+It falls back to UTC.
+The response reports `default_timezone` and, when true, `default_source`.
+No additional configuration or external service is required.
+
+For recurring reminders, pass the IANA name to `schedule_create`. Use the
+offset in effect at the scheduled instant. For example, in New York on
+March 8, 2026, 01:30 has offset −05:00 and 09:00 has offset −04:00.

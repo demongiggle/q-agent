@@ -148,8 +148,11 @@ func TestScheduleToolsCreateListDeleteScopeAndSystemPrompt(t *testing.T) {
 	if !strings.Contains(prompt, "Current time:") || !strings.Contains(prompt, "schedule_create") {
 		t.Fatal("missing scheduling guidance")
 	}
-	if len(tools.Schemas()) != 6 {
-		t.Fatal("missing schemas")
+	schemas := tools.Schemas()
+	for _, name := range []string{scheduleCreateName, scheduleListName, scheduleDeleteName, scheduleUpdateName, schedulePauseName, scheduleResumeName, currentTimeName} {
+		if !hasTool(schemas, name) {
+			t.Fatalf("missing schema for %s", name)
+		}
 	}
 	args, _ := json.Marshal(map[string]string{"kind": "reminder", "text": "keyboard", "at": time.Now().Add(time.Hour).Format(time.RFC3339), "repeat": "daily", "timezone": "Asia/Taipei"})
 	output, err := tools.Execute(context.Background(), llm.ToolCall{Name: "schedule_create", Arguments: args})

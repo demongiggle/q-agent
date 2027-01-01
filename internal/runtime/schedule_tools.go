@@ -41,7 +41,7 @@ func (t *scheduleTools) SystemPrompt() string {
 			system = s
 		}
 	}
-	return system + fmt.Sprintf("\nCurrent time: %s. Use schedule_update for edits, schedule_pause for temporary stops and schedule_resume to restart future occurrences. Use schedule_create/list/delete for persistent reminders and scheduled agent tasks, never background sleeps or OS cron. Schedule times must be explicit RFC3339 timestamps with UTC offset; use an IANA timezone for local daily/weekly/monthly/yearly recurrence. If the user's timezone cannot be inferred, ask. Choose reminder for a literal notification (no model call when due), agent for future work. Only claim a schedule was created after the tool succeeds. Only claim a schedule was stopped/deleted after schedule_delete succeeds and schedule_list confirms the deleted IDs no longer appear (check live_total). Schedule tools are host-managed in both execution modes and scoped to this user, chat, and topic. schedule_list only shows live schedules in this topic; when it is empty, check other_topic_count/other_topics before claiming nothing exists — if schedules live in another topic, name that topic instead of claiming success. When the user asks to permanently stop/cancel, list first, then delete every matching ID (near-duplicates count separately): pass ids or text to delete all matches in one call; ids and text may be combined. Recently deleted texts in the live-ledger block are a best-effort guard and must not be recreated unless the current message explicitly asks for them (pass confirm_recreate:true to recreate). Deleting a schedule cancels pending occurrences and further retries; an already running attempt finishes once but is not retried; use /cancel for that. Deleting a recurring agent task also removes exactly-matching long-term notes so past discussion cannot resurrect it. Monthly keeps the same day-of-month (clamped to the last day in short months); yearly keeps the same month/day (Feb 29 becomes Feb 28 outside leap years). Scheduler scans every minute; normal scan lateness is up to 60 seconds plus queue delay. Missed occurrences have a five-minute grace window; failed agent tasks are retried up to 3 times with increasing delays (5m, 15m, 45m) while their schedule still exists.", time.Now().Format(time.RFC3339))
+	return system + fmt.Sprintf("\nCurrent time: %s. Use schedule_update for edits, schedule_pause for temporary stops and schedule_resume to restart future occurrences. Use schedule_create/list/delete for persistent reminders and scheduled agent tasks, never background sleeps or OS cron. Schedule times must be explicit RFC3339 timestamps with UTC offset; use an IANA timezone for local daily/weekly/monthly/yearly recurrence. If the user's timezone cannot be inferred, ask. Choose reminder for a literal notification (no model call when due), agent for future work. Only claim a schedule was created after the tool succeeds. Only claim a schedule was stopped/deleted after schedule_delete succeeds and schedule_list confirms the deleted IDs no longer appear (check live_total). Schedule tools are host-managed in both execution modes and scoped to this user, chat, and topic. schedule_list only shows live schedules in this topic; when it is empty, check other_topic_count/other_topics before claiming nothing exists — if schedules live in another topic, name that topic instead of claiming success. When the user asks to permanently stop/cancel, list first, then delete every matching ID (near-duplicates count separately): pass ids or text to delete all matches in one call; ids and text may be combined. Recently deleted texts in the live-ledger block are a best-effort guard and must not be recreated unless the current message explicitly asks for them (pass confirm_recreate:true to recreate). Deleting a schedule cancels pending occurrences and further retries; an already running attempt finishes once but is not retried; use /cancel for that. Deleting a recurring agent task also removes exactly-matching long-term notes so past discussion cannot resurrect it. Monthly keeps the same day-of-month (clamped to the last day in short months); yearly keeps the same month/day (Feb 29 becomes Feb 28 outside leap years). Scheduler scans every minute; normal scan lateness is up to 60 seconds plus queue delay. Missed occurrences have a five-minute grace window; failed agent tasks are retried up to 3 times with increasing delays (5m, 15m, 45m) while their schedule still exists.", t.runtime.currentTime().Format(time.RFC3339))
 }
 func object(properties map[string]any, required ...string) map[string]any {
 	if required == nil {
@@ -53,7 +53,11 @@ func (t *scheduleTools) Schemas() []llm.Tool {
 	text := func(description string) map[string]any {
 		return map[string]any{"type": "string", "description": description}
 	}
-	return append(append([]llm.Tool(nil), t.base.Schemas()...),
+	schemas := append([]llm.Tool(nil), t.base.Schemas()...)
+	if t.runtime != nil && t.runtime.allowed(t.owner) {
+		schemas = append(schemas, currentTimeSchema())
+	}
+	return append(schemas,
 		llm.Tool{Name: "schedule_create", Description: "Create a persistent one-time, daily, weekly, monthly, or yearly reminder or agent task for the current user/chat/topic. at must be in the future. Daily/weekly/monthly/yearly use at's wall time in timezone; monthly clamps short months to the last day, yearly maps Feb 29 to Feb 28 outside leap years. Returns the stored ID and next run time. Recently deleted exact texts are blocked for 24h unless confirm_recreate is true with an explicit user request.", Parameters: object(map[string]any{
 			"kind":             map[string]any{"type": "string", "enum": []string{"reminder", "agent"}},
 			"text":             text("Literal reminder text, or the saved agent task instruction (max 8192 bytes)."),
@@ -91,7 +95,7 @@ func decodeArguments(raw json.RawMessage, target any) error {
 }
 func (t *scheduleTools) Execute(ctx context.Context, call llm.ToolCall) (string, error) {
 	switch call.Name {
-	case scheduleCreateName, scheduleListName, scheduleDeleteName, schedulePauseName, scheduleResumeName, scheduleUpdateName:
+	case currentTimeName, scheduleCreateName, scheduleListName, scheduleDeleteName, schedulePauseName, scheduleResumeName, scheduleUpdateName:
 	default:
 		return t.base.Execute(ctx, call)
 	}
@@ -103,6 +107,8 @@ func (t *scheduleTools) Execute(ctx context.Context, call llm.ToolCall) (string,
 	}
 	var result any
 	switch call.Name {
+	case currentTimeName:
+		return t.runtime.getCurrentTime(call)
 	case "schedule_create":
 		var args struct {
 			Kind            string `json:"kind"`
@@ -123,9 +129,9 @@ func (t *scheduleTools) Execute(ctx context.Context, call llm.ToolCall) (string,
 		if args.ConfirmRecreate {
 			// Explicit current-message confirmation consumes the 24h guard
 			// atomically with the create (see CreateScheduleConfirmed).
-			v, err = t.runtime.Store.CreateScheduleConfirmed(state.Schedule{Route: t.owner, Kind: args.Kind, Text: args.Text, At: at, Repeat: args.Repeat, Timezone: args.Timezone}, time.Now())
+			v, err = t.runtime.Store.CreateScheduleConfirmed(state.Schedule{Route: t.owner, Kind: args.Kind, Text: args.Text, At: at, Repeat: args.Repeat, Timezone: args.Timezone}, t.runtime.currentTime())
 		} else {
-			v, err = t.runtime.Store.CreateSchedule(state.Schedule{Route: t.owner, Kind: args.Kind, Text: args.Text, At: at, Repeat: args.Repeat, Timezone: args.Timezone}, time.Now())
+			v, err = t.runtime.Store.CreateSchedule(state.Schedule{Route: t.owner, Kind: args.Kind, Text: args.Text, At: at, Repeat: args.Repeat, Timezone: args.Timezone}, t.runtime.currentTime())
 		}
 		if err != nil {
 			return "", err
@@ -139,7 +145,7 @@ func (t *scheduleTools) Execute(ctx context.Context, call llm.ToolCall) (string,
 		if err := decodeArguments(call.Arguments, &args); err != nil {
 			return "", err
 		}
-		v, err := t.runtime.Store.SetSchedulePaused(t.owner, args.ID, call.Name == schedulePauseName, time.Now())
+		v, err := t.runtime.Store.SetSchedulePaused(t.owner, args.ID, call.Name == schedulePauseName, t.runtime.currentTime())
 		if err != nil {
 			return "", err
 		}
@@ -152,7 +158,7 @@ func (t *scheduleTools) Execute(ctx context.Context, call llm.ToolCall) (string,
 		if err := decodeArguments(call.Arguments, &args); err != nil {
 			return "", err
 		}
-		v, err := t.runtime.Store.UpdateSchedule(t.owner, args.ID, args.SchedulePatch, time.Now())
+		v, err := t.runtime.Store.UpdateSchedule(t.owner, args.ID, args.SchedulePatch, t.runtime.currentTime())
 		if err != nil {
 			return "", err
 		}
