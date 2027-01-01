@@ -66,6 +66,7 @@ Full rules in [operations](docs/operations.md#3-talking-to-the-bot).
 
 - Telegram: private chats, groups (mention or reply), topics with separate histories.
 - Models: Ollama, OpenAI, OpenCode Go, ChatGPT subscription; per-chat `/provider`, `/model`, `/think`, `/max_steps`.
+- [Speech tools](docs/speech.md) transcribe voice messages and generate MP3 or M4A audio with Telegram approval.
 - [Configured HTTP APIs](docs/http-api.md) support scoped reads and Telegram-confirmed writes.
 - [Read PDF, DOCX and XLSX files](docs/document-reading.md) with page, paragraph, table and cell references.
 - [Telegram interactions](docs/operations.md#telegram-interactions) let the agent report progress, ask for details, offer choices and react to a message during work.
