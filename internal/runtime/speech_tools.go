@@ -163,7 +163,7 @@ func (t *uploadTools) synthesize(ctx context.Context, call llm.ToolCall) (string
 	if !t.speechAllowed() || !validUpload(ctx, policy, "audio", "."+a.Format, data) {
 		return "", speechFailed
 	}
-	path, err := t.saveSpeech(ctx, a.Format, data)
+	path, err := t.saveGenerated(ctx, "speech", a.Format, data)
 	if err != nil {
 		return "", err
 	}
