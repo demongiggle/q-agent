@@ -67,6 +67,7 @@ Full rules in [operations](docs/operations.md#3-talking-to-the-bot).
 - Telegram: private chats, groups (mention or reply), topics with separate histories.
 - Models: Ollama, OpenAI, OpenCode Go, ChatGPT subscription; per-chat `/provider`, `/model`, `/think`, `/max_steps`.
 - [Image generation](docs/image-generation.md) creates PNG or JPEG files with Telegram approval.
+- [Standing instructions](docs/standing-instructions.md) support confirmed private-chat rules such as offline-only speech.
 - [Speech tools](docs/speech.md) transcribe voice messages and generate MP3 or M4A audio with Telegram approval.
 - [Configured HTTP APIs](docs/http-api.md) support scoped reads and Telegram-confirmed writes.
 - [Read PDF, DOCX and XLSX files](docs/document-reading.md) with page, paragraph, table and cell references.
@@ -152,6 +153,7 @@ privacy via BotFather and mention the bot.
 | `/status`, `/help` | Show setup snapshot · list commands |
 | `/models`, `/provider`, `/model`, `/think`, `/max_steps`, `/settings` | View or switch this chat's model setup |
 | `/task_timeout`, `/shell_timeout` | Set this chat's task or shell timeout |
+| `/rules` | Manage standing instructions in a private chat |
 | `/memory`, `/forget`, `/companion` | View memory · clear notes · tune check-ins |
 | `/new`, `/cancel` | Fresh conversation · stop the running task |
 | `/update`, `/restart` | Admin-only service update/restart |

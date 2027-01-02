@@ -113,6 +113,8 @@ func (r *Runtime) inboundCommand(ctx context.Context, m platform.Message) (bool,
 			return true, r.chatSettings(m, fields)
 		case "/companion":
 			return true, r.companionCommand(m, fields)
+		case "/rules":
+			return true, r.instructionCommand(ctx, m, fields)
 		case "/memory", "/remember", "/forget":
 			return true, r.memoryCommand(m, fields)
 		}

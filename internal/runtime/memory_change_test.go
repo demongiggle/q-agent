@@ -22,6 +22,9 @@ func (s *confirmSink) SendKeyboard(ctx context.Context, m platform.Message, text
 
 func TestMemoryConfirmationFlow(t *testing.T) {
 	r, _, _ := fixture(t)
+	// The scripted provider below calls memory_save directly. Keep this test
+	// on native dispatch regardless of the growing catalog's auto threshold.
+	r.Config.Limits.ToolDiscovery = "never"
 	sink := &confirmSink{}
 	r.Sink = sink
 	dm := input(1, 1, 0, 1, "記住喜歡烏龍茶")

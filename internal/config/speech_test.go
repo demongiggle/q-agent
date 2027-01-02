@@ -28,3 +28,25 @@ topic_id=0
 		}
 	}
 }
+
+func TestOfflineSpeechConfig(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "config.toml")
+	const base = `[telegram]
+allowed_users=[12]
+[speech]
+provider="offline"
+chat_id=12
+user_id=12
+`
+	for _, extra := range []string{"", `whisper_model="relative"`, `piper_model="/model"
+piper_sample_rate=0x7fffffff`} {
+		writeConfig(t, p, base+extra)
+		if _, err := Load(p); err == nil {
+			t.Fatal(extra)
+		}
+	}
+	writeConfig(t, p, base+`whisper_model="/opt/whisper/model.bin"`)
+	if _, err := Load(p); err != nil {
+		t.Fatal(err)
+	}
+}

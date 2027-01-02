@@ -63,6 +63,9 @@ func taskRead(call llm.ToolCall) bool {
 		return true
 	}
 	switch call.Name {
+	case instructionName:
+		var a instructionArgs
+		return decodeArguments(call.Arguments, &a) == nil && a.Action == "list"
 	case currentTimeName, "learning_list", "learning_status", "list", "read", "read_document", "search", "glob", "web_search", "web_fetch", viewImageName, memorySearchName, scheduleListName:
 		return true
 	case httpToolName:
