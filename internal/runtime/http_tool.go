@@ -50,6 +50,9 @@ func (t *uploadTools) apiAllowed(name string, e config.HTTPEndpoint, method stri
 }
 
 func (t *uploadTools) apiSchemas() []llm.Tool {
+	if len(t.runtime.Config.HTTPAPI) == 0 || t.runtime.disabled(t.owner, "http") {
+		return nil
+	}
 	var routes []string
 	for name, e := range t.runtime.Config.HTTPAPI {
 		var methods []string
@@ -76,6 +79,10 @@ func (t *uploadTools) apiSchemas() []llm.Tool {
 }
 
 func (t *uploadTools) confirmAPI(ctx context.Context, preview string) (bool, error) {
+	return t.confirmOperation(ctx, "確認送出 API 請求？", preview, "確認送出")
+}
+
+func (t *uploadTools) confirmOperation(ctx context.Context, title, preview, confirm string) (bool, error) {
 	r, m := t.runtime, t.owner
 	q := &question{answer: make(chan string, 1), resume: make(chan struct{})}
 	defer func() {
@@ -86,7 +93,7 @@ func (t *uploadTools) confirmAPI(ctx context.Context, preview string) (bool, err
 		}
 	}()
 	answer, err := r.waitForInput(ctx, m, q, 10*time.Minute, func() (int64, error) {
-		return 0, r.sendApproval(ctx, m, approvalAction{preview: "確認送出 API 請求？\n<pre>" + html.EscapeString(preview) + "</pre>", confirm: "確認送出", decision: q.answer})
+		return 0, r.sendApproval(ctx, m, approvalAction{preview: title + "\n<pre>" + html.EscapeString(preview) + "</pre>", confirm: confirm, decision: q.answer})
 	})
 	return answer == "approved", err
 }
@@ -100,7 +107,7 @@ func (t *uploadTools) httpRequest(ctx context.Context, call llm.ToolCall) (strin
 		return "", invalidAPI
 	}
 	e := t.runtime.Config.HTTPAPI[a.Endpoint]
-	if !t.apiAllowed(a.Endpoint, e, a.Method) || t.api.calls >= 4 {
+	if t.runtime.disabled(t.owner, "http") || !t.apiAllowed(a.Endpoint, e, a.Method) || t.api.calls >= 4 {
 		return "", invalidAPI
 	}
 	write := !apiRead(a.Method)
@@ -163,7 +170,7 @@ func (t *uploadTools) httpRequest(ctx context.Context, call llm.ToolCall) (strin
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	if !t.apiAllowed(a.Endpoint, e, a.Method) {
+	if t.runtime.disabled(t.owner, "http") || !t.apiAllowed(a.Endpoint, e, a.Method) {
 		return "", invalidAPI
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(a.Timeout)*time.Second)

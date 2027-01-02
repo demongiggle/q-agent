@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -54,6 +55,9 @@ func (t *scheduleTools) Schemas() []llm.Tool {
 		return map[string]any{"type": "string", "description": description}
 	}
 	schemas := append([]llm.Tool(nil), t.base.Schemas()...)
+	if t.runtime != nil && t.runtime.disabled(t.owner, "web") {
+		schemas = slices.DeleteFunc(schemas, func(tool llm.Tool) bool { return tool.Name == "web_search" || tool.Name == "web_fetch" })
+	}
 	if t.runtime != nil && t.runtime.allowed(t.owner) {
 		schemas = append(schemas, currentTimeSchema())
 	}
@@ -94,6 +98,9 @@ func decodeArguments(raw json.RawMessage, target any) error {
 	return nil
 }
 func (t *scheduleTools) Execute(ctx context.Context, call llm.ToolCall) (string, error) {
+	if (call.Name == "web_search" || call.Name == "web_fetch") && t.runtime.disabled(t.owner, "web") {
+		return "", state.ErrInstructions
+	}
 	switch call.Name {
 	case currentTimeName, scheduleCreateName, scheduleListName, scheduleDeleteName, schedulePauseName, scheduleResumeName, scheduleUpdateName:
 	default:

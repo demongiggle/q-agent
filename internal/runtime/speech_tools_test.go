@@ -57,7 +57,11 @@ func mediaAttempt(t *testing.T, u *uploadTools, call llm.ToolCall, approve bool)
 	go func() { defer close(done); out, err = u.Execute(ctx, call) }()
 	waitQuestion(t, r, m)
 	sink := r.Sink.(*confirmSink)
-	if !strings.Contains(sink.text, "付費 OpenAI") || strings.Contains(sink.text, fixtureToken) {
+	expected := "付費 OpenAI"
+	if u.speechRoute() == "offline" && (call.Name == transcribeName || call.Name == synthesizeName) {
+		expected = "確認本機"
+	}
+	if !strings.Contains(sink.text, expected) || strings.Contains(sink.text, fixtureToken) {
 		t.Fatal("bad preview")
 	}
 	index := 1

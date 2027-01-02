@@ -17,14 +17,21 @@ const DefaultPath = "~/.config/q-agent/config.toml"
 
 // Speech is an opt-in grant for one Telegram requester and thread.
 type Speech struct {
-	Provider string `toml:"provider"`
-	ChatID   int64  `toml:"chat_id"`
-	UserID   int64  `toml:"user_id"`
-	TopicID  int64  `toml:"topic_id"`
+	WhisperModel    string `toml:"whisper_model"`
+	PiperModel      string `toml:"piper_model"`
+	PiperSampleRate int    `toml:"piper_sample_rate"`
+	Provider        string `toml:"provider"`
+	ChatID          int64  `toml:"chat_id"`
+	UserID          int64  `toml:"user_id"`
+	TopicID         int64  `toml:"topic_id"`
 }
 
 func (s Speech) Valid() bool {
-	return s.Provider == "openai" && s.UserID > 0 && s.ChatID != 0 && (s.ChatID < 0 || s.ChatID == s.UserID) && s.TopicID >= 0
+	if (s.WhisperModel != "" && !filepath.IsAbs(s.WhisperModel)) || (s.PiperModel != "" && !filepath.IsAbs(s.PiperModel)) ||
+		(s.PiperSampleRate != 0 && (s.PiperSampleRate < 8000 || s.PiperSampleRate > 48000)) {
+		return false
+	}
+	return (s.Provider == "openai" || s.Provider == "offline" && (s.WhisperModel != "" || s.PiperModel != "")) && s.UserID > 0 && s.ChatID != 0 && (s.ChatID < 0 || s.ChatID == s.UserID) && s.TopicID >= 0
 }
 
 // ImageGeneration binds a specific paid model to one Telegram requester and thread.

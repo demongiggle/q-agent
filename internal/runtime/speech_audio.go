@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -80,11 +81,11 @@ func speechWAV(pcm []byte) []byte {
 	return append(h, pcm...)
 }
 
-func encodeSpeech(ctx context.Context, pcm []byte, format string) ([]byte, error) {
+func encodeSpeech(ctx context.Context, pcm []byte, format string, rate int) ([]byte, error) {
 	if len(pcm) < 2 || len(pcm)%2 != 0 {
 		return nil, errAudio
 	}
-	args := []string{"-f", "s16le", "-ar", "24000", "-ac", "1", "-i", "pipe:0", "-b:a", "96k"}
+	args := []string{"-f", "s16le", "-ar", strconv.Itoa(rate), "-ac", "1", "-i", "pipe:0", "-b:a", "96k"}
 	switch format {
 	case "mp3":
 		args = append(args, "-c:a", "libmp3lame", "-f", "mp3")

@@ -1,9 +1,9 @@
 # Speech tools
 
 Speech is optional. Any chat provider with tool calling can use the same
-speech tools, including a local model. The speech provider in this release
-is OpenAI Audio. It bills a separate API project. ChatGPT sign-in credentials
-are never used for speech.
+speech tools, including a local model. Choose [offline speech](#offline-speech)
+or OpenAI Audio. The latter bills a separate API project. ChatGPT sign-in
+credentials are never used for speech.
 
 ## Enable one Telegram scope
 
@@ -29,7 +29,45 @@ Telegram allowlists still apply. Only interactive turns with an approval
 keyboard qualify. Removing the table and restarting disables both tools.
 An unsupported speech provider fails configuration validation.
 
-## Try it
+## Offline speech
+
+Install trusted local binaries at `/usr/local/bin/whisper-cli` (whisper.cpp)
+and `/usr/local/bin/piper` (Piper CLI supporting `--output_raw`). Install
+FFmpeg as above. Place model files outside any agent-writable workspace.
+Use a multilingual Whisper model for Chinese and a compatible Piper voice
+with its adjacent .onnx.json file. Match the sample rate in the voice
+configuration. The default is 22050 Hz.
+
+For local-only operation, replace the speech table and restart q-agent.
+
+```toml
+[speech]
+provider = "offline"
+chat_id = 123456789
+user_id = 123456789
+topic_id = 0
+whisper_model = "/opt/models/ggml-small.bin"
+piper_model = "/opt/models/zh_CN-huayan-medium.onnx"
+piper_sample_rate = 22050
+```
+
+Either model can be omitted to expose only the other direction. Local
+mode needs no OpenAI key. A deployment using `provider = "openai"` can
+also set the model paths in its existing table, then switch to offline
+processing with the confirmed [standing instruction](standing-instructions.md)
+`/rules speech offline_only`. Missing local capabilities stay unavailable.
+There is no automatic fallback in either direction.
+
+The local executables run on the host with a restricted environment,
+fixed arguments, piped audio or text and a 120-second timeout. Whisper
+reads WAV from stdin. Piper uses the configured voice, so omit `voice`.
+File, duration, text, confirmation and delivery limits still apply.
+The operator supplies both programs and models. No model download occurs.
+Local speech processing still sends the transcript to your chosen chat
+model. Telegram carries messages, confirmation previews and uploads.
+Select a local chat provider as well if the transcript must remain local.
+
+## Try it with OpenAI
 
 1. Reply to a Telegram voice message with “請把這則語音轉成逐字稿”.
    The agent can call `speech_to_text` with
@@ -50,7 +88,7 @@ Available voices are alloy (default), echo, fable, onyx, nova and shimmer.
 Output formats are MP3 (default) and M4A. Generation alone leaves the
 artifact in the inbox without sending it.
 
-## Data and cost controls
+## OpenAI data and cost controls
 
 - Each interactive turn allows one paid transcription and one paid synthesis,
   each with separate, single-use Telegram approval. A rejection consumes

@@ -8,6 +8,8 @@ is sent to the model in, where the toolbox sits, and how caching works.
 Related guides: [Configuration & operations](operations.md) ·
 [Console guide](console.md) · [Example configuration](../config.example.toml).
 
+For persistent restrictions such as offline-only speech, see [standing instructions](standing-instructions.md). Use `/rules` to inspect them separately from notes.
+
 ## 0. Words we use in these two docs (read this first)
 
 These definitions avoid implementation names on purpose. Once you know

@@ -272,6 +272,7 @@ func (r *Runtime) run(ctx context.Context, m platform.Message, runID string) boo
 						r.mu.Unlock()
 					}()
 					history := r.memoryHistoryWithin(m, conversation, m.Text, r.memoryContextBytes())
+					history = r.instructionContext(m, history)
 					result, err := agent.Run(ctx, provider, tools, history, m.Text, options)
 					plans.interrupt(err)
 					if summarizer, ok := mcpTools.(interface{ Summary() string }); ok {
@@ -440,7 +441,7 @@ func (r *Runtime) Close() {
 func (r *Runtime) Wait() { r.wg.Wait() }
 
 func reservedRuntimeTools() []string {
-	reserved := []string{currentTimeName, imageGenerateName, transcribeName, synthesizeName, httpToolName, scheduleCreateName, scheduleListName, scheduleDeleteName, schedulePauseName, scheduleResumeName, scheduleUpdateName, learningRecallName, memorySearchName, memorySaveName, memoryUpdateName, memoryDeleteName, approvalName, viewImageName, toolSearchName, toolInvokeName}
+	reserved := []string{instructionName, currentTimeName, imageGenerateName, transcribeName, synthesizeName, httpToolName, scheduleCreateName, scheduleListName, scheduleDeleteName, schedulePauseName, scheduleResumeName, scheduleUpdateName, learningRecallName, memorySearchName, memorySaveName, memoryUpdateName, memoryDeleteName, approvalName, viewImageName, toolSearchName, toolInvokeName}
 	reserved = append(reserved, learningManagementNames...)
 	reserved = append(reserved, interactionNames...)
 	reserved = append(reserved, taskNames...)

@@ -43,7 +43,7 @@ type imageGenerationState struct {
 func (t *uploadTools) imageGenerationAllowed() bool {
 	g := t.runtime.Config.ImageGeneration
 	_, ok := t.runtime.Sink.(approvalSink)
-	return ok && t.enabledForUpload() && g.Valid() && g.ChatID == t.owner.ChatID &&
+	return ok && t.enabledForUpload() && g.Valid() && !t.runtime.disabled(t.owner, "image") && g.ChatID == t.owner.ChatID &&
 		g.TopicID == t.owner.TopicID && g.UserID == t.owner.UserID && bearerValue.MatchString(os.Getenv(imageKeyEnv))
 }
 

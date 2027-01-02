@@ -80,6 +80,7 @@ Messages sent to the model       Toolbox sent alongside
 [7] past turn 1, bot's final reply
  ... repeat per turn, oldest first ...
 
+    confirmed standing instructions (if any, user role)
 [8] current message  <-- what you just sent
     text (+ photos)
     NEW every time
